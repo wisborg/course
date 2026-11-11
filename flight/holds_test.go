@@ -41,7 +41,7 @@ func TestHolds_TwoLapsRight(t *testing.T) {
 	ss = append(ss, stretch{d: 10 * time.Minute, speed: 110, bearing: 90, e0: 5000, e1: 5000, every: 10 * time.Second})
 	ss = append(ss, turn(90, 90, 80, 1000, 30*time.Second)...)
 	c := fly(10, 20, ss...)
-	hs := holds(c.Points, 0, len(c.Points)-1)
+	hs := holds(c.Points, 0, len(c.Points)-1, false)
 	if len(hs) != 1 {
 		t.Fatalf("got %d holds, want 1: %+v", len(hs), hs)
 	}
@@ -75,7 +75,7 @@ func TestHolds_AFlightThatOnlyTurnsHasNone(t *testing.T) {
 	ss = append(ss, turn(0, 170, 100, 1000, time.Minute)...)
 	ss = append(ss, stretch{d: 3 * time.Minute, speed: 90, bearing: 170, e0: 1000, e1: 300, every: 10 * time.Second})
 	c := fly(10, 20, ss...)
-	if hs := holds(c.Points, 0, len(c.Points)-1); len(hs) != 0 {
+	if hs := holds(c.Points, 0, len(c.Points)-1, false); len(hs) != 0 {
 		t.Errorf("holds %+v in a turn onto final", hs)
 	}
 }
@@ -104,7 +104,7 @@ func TestHolds_ALapCutShortEndsTheHold(t *testing.T) {
 	ss = append(ss, turn(100, -90, 110, 3000, 30*time.Second)...)
 	ss = append(ss, stretch{d: 5 * time.Minute, speed: 110, bearing: 10, e0: 3000, e1: 3000, every: 10 * time.Second})
 	c := fly(10, 20, ss...)
-	hs := holds(c.Points, 0, len(c.Points)-1)
+	hs := holds(c.Points, 0, len(c.Points)-1, false)
 	if len(hs) != 1 {
 		t.Fatalf("got %d holds, want 1: %+v", len(hs), hs)
 	}

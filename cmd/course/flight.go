@@ -186,6 +186,9 @@ func writeFlights(w io.Writer, c *course.Course, legs []legPlace, u units.Set) {
 			row(label, "%s", holdLine(c, l, h, code[1], tracker, u))
 			label = ""
 		}
+		for _, g := range l.GoArounds {
+			row("go-around", "%s", goAroundLine(c, l, g, code[1], tracker, u))
+		}
 		if l.HasTopSpeed {
 			row("speed", "top %s over the ground", units.FormatSpeed(l.TopSpeed, u.Speed))
 		}
@@ -223,6 +226,13 @@ func holdLine(c *course.Course, l legPlace, h flight.Hold, code string, tracker 
 			parts = append(parts, from+" to "+to)
 		}
 	}
+	parts = append(parts, fromLanding(l, code, h.Lat, h.Lon, u))
+	return strings.Join(parts, ", ")
+}
+
+// fromLanding is where a position was from where the leg landed: "75 nm
+// NNW of SYD".
+func fromLanding(l legPlace, code string, lat, lon float64, u units.Set) string {
 	end := l.In
 	if l.HasOn {
 		end = l.On
@@ -234,8 +244,28 @@ func holdLine(c *course.Course, l legPlace, h flight.Hold, code string, tracker 
 	case l.To != nil:
 		where = "of " + l.To.Name
 	}
-	d := course.Metres(end.Lat, end.Lon, h.Lat, h.Lon)
-	parts = append(parts, fmt.Sprintf("%.0f %s %s %s", u.Distance.FromSI(d), u.Distance.Name, compassPoint(end.Lat, end.Lon, h.Lat, h.Lon), where))
+	d := course.Metres(end.Lat, end.Lon, lat, lon)
+	return fmt.Sprintf("%.0f %s %s %s", u.Distance.FromSI(d), u.Distance.Name, compassPoint(end.Lat, end.Lon, lat, lon), where)
+}
+
+// farReach is how far, in metres, from where a leg landed a go-around must
+// be to say where it was: further than one airport's approaches, so an
+// approach given up somewhere else -- before a diversion -- is placed.
+const farReach = 20_000.0
+
+// goAroundLine is one approach given up: "18:53:23 UTC from 700 ft on 30L,
+// landed 15 min later", with where it was when that was not where the leg
+// landed.
+func goAroundLine(c *course.Course, l legPlace, g flight.GoAround, code string, tracker bool, u units.Set) string {
+	line := utc(c, g.At.Elapsed) + " UTC from " + level(math.Round(g.Lowest/flight.LevelStep)*flight.LevelStep, tracker, u)
+	if g.Runway != nil {
+		line += " on " + g.Runway.Designator
+	}
+	parts := []string{line}
+	if end := l.On; course.Metres(end.Lat, end.Lon, g.At.Lat, g.At.Lon) > farReach {
+		parts = append(parts, fromLanding(l, code, g.At.Lat, g.At.Lon, u))
+	}
+	parts = append(parts, "landed "+minutes(l.On.Elapsed-g.At.Elapsed)+" later")
 	return strings.Join(parts, ", ")
 }
 
@@ -360,35 +390,42 @@ type jsonHold struct {
 	Longitude float64   `json:"longitude" yaml:"longitude"`
 }
 
+type jsonGoAround struct {
+	At      jsonEvent `json:"at" yaml:"at"`
+	LowestM float64   `json:"lowest_m" yaml:"lowest_m"`
+	Runway  string    `json:"runway,omitempty" yaml:"runway,omitempty"`
+}
+
 type jsonLevel struct {
 	AltitudeM float64 `json:"altitude_m" yaml:"altitude_m"`
 	HeldS     float64 `json:"held_s" yaml:"held_s"`
 }
 
 type jsonLeg struct {
-	Number        string        `json:"number,omitempty" yaml:"number,omitempty"`
-	Callsign      string        `json:"callsign,omitempty" yaml:"callsign,omitempty"`
-	FromCode      string        `json:"from_code,omitempty" yaml:"from_code,omitempty"`
-	ToCode        string        `json:"to_code,omitempty" yaml:"to_code,omitempty"`
-	Aircraft      string        `json:"aircraft,omitempty" yaml:"aircraft,omitempty"`
-	AircraftType  string        `json:"aircraft_type,omitempty" yaml:"aircraft_type,omitempty"`
-	Registration  string        `json:"registration,omitempty" yaml:"registration,omitempty"`
-	From          *locate.Match `json:"from,omitempty" yaml:"from,omitempty"`
-	To            *locate.Match `json:"to,omitempty" yaml:"to,omitempty"`
-	TakeOffRunway string        `json:"take_off_runway,omitempty" yaml:"take_off_runway,omitempty"`
-	LandingRunway string        `json:"landing_runway,omitempty" yaml:"landing_runway,omitempty"`
-	Out           jsonEvent     `json:"out" yaml:"out"`
-	Off           *jsonEvent    `json:"off,omitempty" yaml:"off,omitempty"`
-	On            *jsonEvent    `json:"on,omitempty" yaml:"on,omitempty"`
-	In            jsonEvent     `json:"in" yaml:"in"`
-	OutIsFirstFix bool          `json:"out_is_first_fix" yaml:"out_is_first_fix"`
-	InIsLastFix   bool          `json:"in_is_last_fix" yaml:"in_is_last_fix"`
-	Cruise        []jsonLevel   `json:"cruise" yaml:"cruise"`
-	HighestM      *float64      `json:"highest_m,omitempty" yaml:"highest_m,omitempty"`
-	TopSpeedMS    *float64      `json:"top_speed_m_s,omitempty" yaml:"top_speed_m_s,omitempty"`
-	FlownM        float64       `json:"flown_m" yaml:"flown_m"`
-	DirectM       float64       `json:"direct_m" yaml:"direct_m"`
-	Holds         []jsonHold    `json:"holds" yaml:"holds"`
+	Number        string         `json:"number,omitempty" yaml:"number,omitempty"`
+	Callsign      string         `json:"callsign,omitempty" yaml:"callsign,omitempty"`
+	FromCode      string         `json:"from_code,omitempty" yaml:"from_code,omitempty"`
+	ToCode        string         `json:"to_code,omitempty" yaml:"to_code,omitempty"`
+	Aircraft      string         `json:"aircraft,omitempty" yaml:"aircraft,omitempty"`
+	AircraftType  string         `json:"aircraft_type,omitempty" yaml:"aircraft_type,omitempty"`
+	Registration  string         `json:"registration,omitempty" yaml:"registration,omitempty"`
+	From          *locate.Match  `json:"from,omitempty" yaml:"from,omitempty"`
+	To            *locate.Match  `json:"to,omitempty" yaml:"to,omitempty"`
+	TakeOffRunway string         `json:"take_off_runway,omitempty" yaml:"take_off_runway,omitempty"`
+	LandingRunway string         `json:"landing_runway,omitempty" yaml:"landing_runway,omitempty"`
+	Out           jsonEvent      `json:"out" yaml:"out"`
+	Off           *jsonEvent     `json:"off,omitempty" yaml:"off,omitempty"`
+	On            *jsonEvent     `json:"on,omitempty" yaml:"on,omitempty"`
+	In            jsonEvent      `json:"in" yaml:"in"`
+	OutIsFirstFix bool           `json:"out_is_first_fix" yaml:"out_is_first_fix"`
+	InIsLastFix   bool           `json:"in_is_last_fix" yaml:"in_is_last_fix"`
+	Cruise        []jsonLevel    `json:"cruise" yaml:"cruise"`
+	HighestM      *float64       `json:"highest_m,omitempty" yaml:"highest_m,omitempty"`
+	TopSpeedMS    *float64       `json:"top_speed_m_s,omitempty" yaml:"top_speed_m_s,omitempty"`
+	FlownM        float64        `json:"flown_m" yaml:"flown_m"`
+	DirectM       float64        `json:"direct_m" yaml:"direct_m"`
+	Holds         []jsonHold     `json:"holds" yaml:"holds"`
+	GoArounds     []jsonGoAround `json:"go_arounds" yaml:"go_arounds"`
 }
 
 // jsonFlights is the legs for JSON and YAML, in metres and seconds; a time
@@ -445,6 +482,14 @@ func jsonFlights(c *course.Course, legs []legPlace) []jsonLeg {
 				jh.FromM, jh.ToM = &from, &to
 			}
 			j.Holds = append(j.Holds, jh)
+		}
+		j.GoArounds = []jsonGoAround{}
+		for _, g := range l.GoArounds {
+			jg := jsonGoAround{At: ev(g.At), LowestM: g.Lowest}
+			if g.Runway != nil {
+				jg.Runway = g.Runway.Designator
+			}
+			j.GoArounds = append(j.GoArounds, jg)
 		}
 		out = append(out, j)
 	}

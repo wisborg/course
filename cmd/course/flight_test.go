@@ -35,6 +35,12 @@ func TestWriteFlights(t *testing.T) {
 			Holds: []flight.Hold{{Start: flight.Event{Elapsed: min(70)}, End: flight.Event{Elapsed: min(78)},
 				Laps:      []flight.Lap{{Start: flight.Event{Elapsed: min(70)}, End: flight.Event{Elapsed: min(78)}}},
 				HasLevels: true, From: 7003, To: 6393, Lat: -32.69, Lon: 150.956}},
+			// One approach given up at the airport it landed at, and one
+			// far from it.
+			GoArounds: []flight.GoAround{
+				{At: flight.Event{Elapsed: min(60), Lat: -32.69, Lon: 150.956}, Lowest: 1480 * 0.3048},
+				{At: flight.Event{Elapsed: min(85), Lat: -33.95, Lon: 151.19}, Lowest: 650 * 0.3048, Runway: &flight.Use{Designator: "16R"}},
+			},
 			TakeOff: &flight.Use{Designator: "34R"},
 			Cruise:  []flight.Level{{Altitude: 34000 * 0.3048}}, HasHighest: true, Highest: 38000 * 0.3048,
 			HasTopSpeed: true, TopSpeed: 232,
@@ -52,6 +58,8 @@ XX1 (XXX1) · Test 100 (T100) · ZZ-ZZZ
             block at least 1:30:00, air 1:10:00
   cruise    FL340 (highest FL380)
   holding   1 lap left, 08:10:00–08:18:00 UTC (8 min), FL230 to FL210, 76 nm N of BBB
+  go-around 08:00:00 UTC from 1500 ft, 76 nm N of BBB, landed 30 min later
+  go-around 08:25:00 UTC from 700 ft on 16R, landed 5 min later
   speed     top 451 kn over the ground
   distance  400.00 nm flown, 380.00 nm direct
 `

@@ -97,6 +97,28 @@ A loop that never comes back near its start is a lap once it has turned all the 
 A turn onto final, half way round, is no hold, and nor are the S-turns of the vectors onto it;
 two U-turns the same way in quick succession are a lap, and are written as one.
 
+A go-around -- an approach that came down to within 2000 ft of the height the flight landed
+from and climbed away again by 1000 ft or more -- gets a line too: when, the lowest it came,
+the runway it was lined up with, and how long it was until the flight landed. One given up
+far from where the flight landed, before a diversion, says where it was.
+
+```
+  holding   1 lap left, 18:26:35–18:35:38 UTC (9 min), 16200 ft to 11300 ft, 49 nm NE of DXB
+  go-around 18:53:23 UTC from 700 ft on 30L, landed 15 min later
+```
+
+A go-around ends whatever was flown before it, so the approach and what follows are never
+one hold. After one, a lap must come back by where it began: the circuit back to the runway
+goes all the way round without being a hold, and nor are the turn off the missed approach
+and the leg out to a hold -- the hold begins with its own first turn:
+
+```
+  holding   2 laps left (6 and 5 min), 00:57:44–01:07:59 UTC (10 min), at 15000 ft, 28 nm SSW of ZQN
+  go-around 00:45:43 UTC from 2000 ft on 05, landed 40 min later
+```
+
+Go-arounds need elevations, as off and on do.
+
 A flight is written in nautical miles, feet and knots, as fitdash writes one, unless `--units`
 or `--unit` say otherwise. `--format json` and `yaml` give each flight under `flights`, in metres
 and seconds, with each time's position.

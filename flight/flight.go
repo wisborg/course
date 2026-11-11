@@ -122,6 +122,10 @@ type Leg struct {
 
 	// Holds are the holds flown, in order.
 	Holds []Hold
+
+	// GoArounds are the approaches given up before the landing, in order:
+	// only a course with elevations tells.
+	GoArounds []GoAround
 }
 
 // Block is the time from the stand to the stand.
@@ -181,6 +185,12 @@ func Legs(c *course.Course, find Finder) ([]Leg, error) {
 		down := landingFixes(pts, legs[k], r)
 		if legs[k].Landing, err = runwayUsed(pts, down, down[len(down)-1], finalReach, find); err != nil {
 			return nil, err
+		}
+		for g := range legs[k].GoArounds {
+			ga := &legs[k].GoArounds[g]
+			if ga.Runway, err = runwayUsed(pts, approachFixes(pts, *ga), ga.At.Index, finalReach, find); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return legs, nil
@@ -296,10 +306,19 @@ func (l *Leg) fly(pts []course.Point, r [2]int) {
 			l.HasTopSpeed, l.TopSpeed = true, v
 		}
 	}
-	l.Holds = holds(pts, a, b)
 	if !l.HasOff || !l.HasOn {
+		l.Holds = holds(pts, a, b, false)
 		return
 	}
+	// A go-around ends whatever was flown before it: the approach and the
+	// way round to the next are not one hold.
+	l.GoArounds = goArounds(pts, a, b)
+	from := a
+	for _, g := range l.GoArounds {
+		l.Holds = append(l.Holds, holds(pts, from, g.At.Index, from != a)...)
+		from = g.At.Index
+	}
+	l.Holds = append(l.Holds, holds(pts, from, b, from != a)...)
 	for i := a; i < b; i++ {
 		if pts[i].HasElevation && (!l.HasHighest || pts[i].Elevation > l.Highest) {
 			l.HasHighest, l.Highest = true, pts[i].Elevation

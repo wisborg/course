@@ -80,7 +80,11 @@ const (
 // The turn is the course's direction from one fix to the next, unwound
 // into a running total, so a tracker's wobble on a straight leg adds
 // nothing: its turns one way and back cancel.
-func holds(pts []course.Point, a, b int) []Hold {
+//
+// After a go-around, a lap must come back by where it began: the way
+// round to the next approach -- the turn away from the runway, the circuit
+// back to it -- goes all the way round without ever being a hold.
+func holds(pts []course.Point, a, b int, afterGoAround bool) []Hold {
 	n := b - a + 1
 	if n < 3 {
 		return nil
@@ -121,23 +125,27 @@ func holds(pts []course.Point, a, b int) []Hold {
 	for _, sp := range spans {
 		s, e := sp[0], sp[1]
 		sign := math.Copysign(1, turned[e]-turned[s])
-		// Back from a quarter of the way round to where the turning began.
-		m := s
-		for m < e && sign*(turned[m]-turned[s]) < entryTurn {
-			m++
+		turning := func(k int) bool {
+			return sign*(turned[k]-turned[k-1]) >= turnRate*(elapsed(k)-elapsed(k-1)).Seconds()
 		}
-		for m > s+1 && sign*(turned[m]-turned[m-1]) >= turnRate*(elapsed(m)-elapsed(m-1)).Seconds() {
-			m--
-		}
-		s = m
 		h := Hold{Right: sign > 0}
-		for start := s; ; {
-			end, ok := closeLap(pts, a, turned, start, sign)
-			if !ok {
-				break
+		for s = turnFrom(turned, s, e, sign, turning); s < e && len(h.Laps) == 0; {
+			for start := s; ; {
+				end, ok := closeLap(pts, a, turned, start, sign, !afterGoAround)
+				if !ok {
+					break
+				}
+				h.Laps = append(h.Laps, Lap{Start: event(pts, a+start), End: event(pts, a+end)})
+				start = end
 			}
-			h.Laps = append(h.Laps, Lap{Start: event(pts, a+start), End: event(pts, a+end)})
-			start = end
+			// A first lap that did not close was on its way to the hold
+			// -- the turn away from a go-around and the leg out to the fix
+			// -- or was no hold at all: the way round to land. The hold, if
+			// there is one, begins with a later turn.
+			for s < e && turning(s+1) {
+				s++
+			}
+			s = turnFrom(turned, s, e, sign, turning)
 		}
 		if len(h.Laps) == 0 {
 			continue
@@ -156,14 +164,29 @@ func holds(pts []course.Point, a, b int) []Hold {
 	return out
 }
 
+// turnFrom is where the turn begins that first takes the course entryTurn
+// round sign-wards after fix s, by e at the latest: back from a quarter of
+// the way round to where it began turning.
+func turnFrom(turned []float64, s, e int, sign float64, turning func(int) bool) int {
+	m := s
+	for m < e && sign*(turned[m]-turned[s]) < entryTurn {
+		m++
+	}
+	for m > s+1 && turning(m) {
+		m--
+	}
+	return m
+}
+
 // closeLap is where the lap begun at fix s closes, turning sign-wards: once
 // it has turned three quarters of the way round, where it passes nearest
 // back by where it began. That takes in the leg back to the start, which a
 // lap ends with, and closes a lap the controller cut short and sent on its
 // way, which passes back by its start before it has turned all the way
 // round -- what comes after it is not the hold. A loop that never comes
-// back near where it began closes where it has turned all the way round.
-func closeLap(pts []course.Point, a int, turned []float64, s int, sign float64) (int, bool) {
+// back near where it began closes where it has turned all the way round,
+// when loops may.
+func closeLap(pts []course.Point, a int, turned []float64, s int, sign float64, loops bool) (int, bool) {
 	at := func(k int) float64 {
 		return course.Metres(pts[a+s].Lat, pts[a+s].Lon, pts[a+k].Lat, pts[a+k].Lon)
 	}
@@ -182,5 +205,5 @@ func closeLap(pts []course.Point, a int, turned []float64, s int, sign float64) 
 			return j, true
 		}
 	}
-	return full, full >= 0
+	return full, loops && full >= 0
 }
