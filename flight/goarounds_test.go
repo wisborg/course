@@ -62,8 +62,8 @@ func TestGoArounds_TheCircuitBackIsNotAHold(t *testing.T) {
 	if len(l.GoArounds) != 1 {
 		t.Fatalf("got %d go-arounds, want 1: %+v", len(l.GoArounds), l.GoArounds)
 	}
-	if g := l.GoArounds[0]; g.At.Elapsed != lowest || g.Lowest != 150 {
-		t.Errorf("go-around at %v from %v m, want %v from 150 m", g.At.Elapsed, g.Lowest, lowest)
+	if g := l.GoArounds[0]; g.At.Elapsed != lowest || g.Lowest != 150 || g.Touched {
+		t.Errorf("go-around at %v from %v m (touched %v), want %v from 150 m in the air", g.At.Elapsed, g.Lowest, g.Touched, lowest)
 	}
 	if len(l.Holds) != 0 {
 		t.Errorf("holds %+v in the circuit after a go-around", l.Holds)
@@ -101,6 +101,26 @@ func TestGoArounds_AHoldAfterOneBeginsAtTheHold(t *testing.T) {
 	}
 	if d := h.Start.Elapsed - fix; d < 0 || d > 15*time.Second {
 		t.Errorf("hold starts at %v, want just after %v at the fix", h.Start.Elapsed, fix)
+	}
+}
+
+// A landing given up after the wheels were on the runway: down to the
+// ground, a few seconds' roll, and away again at speed.
+func TestGoArounds_AfterTouchingDown(t *testing.T) {
+	ss, _ := approachFlight()
+	ss[len(ss)-1].e1 = 5
+	ss = append(ss, stretch{d: 10 * time.Second, speed: 65, bearing: 90, e0: 5, e1: 5, every: 2 * time.Second})
+	ss = append(ss, stretch{d: 2 * time.Minute, speed: 80, bearing: 90, e0: 5, e1: 1200, every: 5 * time.Second})
+	ss = append(ss, turn(90, 180, 90, 1200, time.Minute)...)
+	ss = append(ss, stretch{d: 4 * time.Minute, speed: 90, bearing: 270, e0: 1200, e1: 1200, every: 5 * time.Second})
+	ss = append(ss, turn(270, 180, 90, 1200, time.Minute)...)
+	ss = append(ss, landing(1200)...)
+	legs, _ := Legs(fly(10, 20, ss...), nil)
+	if len(legs) != 1 {
+		t.Fatalf("got %d legs, want 1: a touch-and-go is not a landing", len(legs))
+	}
+	if gs := legs[0].GoArounds; len(gs) != 1 || !gs[0].Touched {
+		t.Errorf("go-arounds %+v, want one after touching down", gs)
 	}
 }
 

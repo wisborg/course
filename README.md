@@ -104,7 +104,7 @@ far from where the flight landed, before a diversion, says where it was.
 
 ```
   holding   1 lap left, 18:26:35–18:35:38 UTC (9 min), 16200 ft to 11300 ft, 49 nm NE of DXB
-  go-around 18:53:23 UTC from 700 ft on 30L, landed 15 min later
+  go-around 18:53:23 UTC from 650 ft on 30L, landed 15 min later
 ```
 
 A go-around ends whatever was flown before it, so the approach and what follows are never
@@ -114,7 +114,15 @@ and the leg out to a hold -- the hold begins with its own first turn:
 
 ```
   holding   2 laps left (6 and 5 min), 00:57:44–01:07:59 UTC (10 min), at 15000 ft, 28 nm SSW of ZQN
-  go-around 00:45:43 UTC from 2000 ft on 05, landed 40 min later
+  go-around 00:45:43 UTC from 1950 ft on 05, landed 40 min later
+```
+
+A landing given up after the wheels were on the runway -- the lowest point no higher than the
+test that finds when the flight landed counts as the ground -- is said to have touched down,
+rather than given a height that is only the tracker's reading on the runway:
+
+```
+  go-around 21:02:36 UTC after touching down on 24R, landed 13 min later
 ```
 
 Go-arounds need elevations, as off and on do.

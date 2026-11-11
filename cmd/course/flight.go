@@ -253,11 +253,16 @@ func fromLanding(l legPlace, code string, lat, lon float64, u units.Set) string 
 // approach given up somewhere else -- before a diversion -- is placed.
 const farReach = 20_000.0
 
-// goAroundLine is one approach given up: "18:53:23 UTC from 700 ft on 30L,
-// landed 15 min later", with where it was when that was not where the leg
-// landed.
+// goAroundLine is one approach given up: "18:53:23 UTC from 650 ft on 30L,
+// landed 15 min later", or "21:02:36 UTC after touching down on 24R, ..."
+// when it was given up on the runway, with where it was when that was not
+// where the leg landed. The lowest it came is a height off the ground, not
+// a level, and is said as reported.
 func goAroundLine(c *course.Course, l legPlace, g flight.GoAround, code string, tracker bool, u units.Set) string {
-	line := utc(c, g.At.Elapsed) + " UTC from " + level(math.Round(g.Lowest/flight.LevelStep)*flight.LevelStep, tracker, u)
+	line := utc(c, g.At.Elapsed) + " UTC from " + level(g.Lowest, tracker, u)
+	if g.Touched {
+		line = utc(c, g.At.Elapsed) + " UTC after touching down"
+	}
 	if g.Runway != nil {
 		line += " on " + g.Runway.Designator
 	}
@@ -393,6 +398,7 @@ type jsonHold struct {
 type jsonGoAround struct {
 	At      jsonEvent `json:"at" yaml:"at"`
 	LowestM float64   `json:"lowest_m" yaml:"lowest_m"`
+	Touched bool      `json:"touched_down" yaml:"touched_down"`
 	Runway  string    `json:"runway,omitempty" yaml:"runway,omitempty"`
 }
 
@@ -485,7 +491,7 @@ func jsonFlights(c *course.Course, legs []legPlace) []jsonLeg {
 		}
 		j.GoArounds = []jsonGoAround{}
 		for _, g := range l.GoArounds {
-			jg := jsonGoAround{At: ev(g.At), LowestM: g.Lowest}
+			jg := jsonGoAround{At: ev(g.At), LowestM: g.Lowest, Touched: g.Touched}
 			if g.Runway != nil {
 				jg.Runway = g.Runway.Designator
 			}

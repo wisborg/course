@@ -312,7 +312,7 @@ func (l *Leg) fly(pts []course.Point, r [2]int) {
 	}
 	// A go-around ends whatever was flown before it: the approach and the
 	// way round to the next are not one hold.
-	l.GoArounds = goArounds(pts, a, b)
+	l.GoArounds = goArounds(pts, a, b, pts[min(r[1]+1, len(pts)-1)].Elevation)
 	from := a
 	for _, g := range l.GoArounds {
 		l.Holds = append(l.Holds, holds(pts, from, g.At.Index, from != a)...)

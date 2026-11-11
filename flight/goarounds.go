@@ -10,6 +10,11 @@ type GoAround struct {
 	At     Event
 	Lowest float64
 
+	// Touched reports that the aircraft was on the ground there: as low as
+	// a fix must be not to be in the air, by the test that finds when the
+	// leg landed. A go-around after touching down is a balked landing.
+	Touched bool
+
 	// Runway is the runway the approach was lined up with, where the map
 	// had it.
 	Runway *Use
@@ -35,8 +40,9 @@ const (
 // first fix in the air and its first back on the ground: every time the
 // course came down by goAroundClimb to within goAroundHeight of the height
 // it landed from and climbed by goAroundClimb again. Each is placed at the
-// last of its lowest reports.
-func goArounds(pts []course.Point, a, b int) []GoAround {
+// last of its lowest reports, and touched down when that was below
+// airborne above ground, the elevation reported where the leg landed.
+func goArounds(pts []course.Point, a, b int, ground float64) []GoAround {
 	ref, ok := 0.0, false
 	for i := b - 1; i >= a && !ok; i-- {
 		ref, ok = pts[i].Elevation, pts[i].HasElevation
@@ -63,7 +69,8 @@ func goArounds(pts []course.Point, a, b int) []GoAround {
 			low = i
 		case low >= 0 && e >= pts[low].Elevation+goAroundClimb:
 			if pts[low].Elevation <= ref+goAroundHeight {
-				out = append(out, GoAround{At: event(pts, low), Lowest: pts[low].Elevation})
+				out = append(out, GoAround{At: event(pts, low), Lowest: pts[low].Elevation,
+					Touched: pts[low].Elevation < ground+airborne})
 			}
 			peak, low = e, -1
 		}
