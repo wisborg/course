@@ -20,10 +20,14 @@ import (
 )
 
 // legPlace is a leg with the airports it left and reached, where the store
-// names them.
+// names them, and what each was found by: FromBy "out" or ToBy "in" when the
+// aerodrome holds that event's fix, "runway" when it holds the middle of the
+// runway used instead. A Match's source and distance are those of the point
+// looked up, so they say nothing of the fix when it was the runway.
 type legPlace struct {
 	flight.Leg
-	From, To *locate.Match
+	From, To     *locate.Match
+	FromBy, ToBy string
 }
 
 // flightLegs are the flights in c, with their runways and airports from the
@@ -65,17 +69,23 @@ func flightLegs(ctx context.Context, c *course.Course, st *store, lang string) (
 	if err != nil {
 		return nil, err
 	}
-	at := func(ps ...locate.Place) *locate.Match {
-		for _, p := range ps {
-			if m, ok := p.Match(locate.Area); ok && m.Kind == "aerodrome" {
-				return &m
+	// An event with no runway is looked up twice, at its own fix, so its
+	// second answer is never the runway's.
+	at := func(event string, fix, rw locate.Place) (*locate.Match, string) {
+		for _, c := range []struct {
+			p  locate.Place
+			by string
+		}{{fix, event}, {rw, "runway"}} {
+			if m, ok := c.p.Match(locate.Area); ok && m.Kind == "aerodrome" {
+				return &m, c.by
 			}
 		}
-		return nil
+		return nil, ""
 	}
 	for i := range out {
 		p := places[4*i : 4*i+4]
-		out[i].From, out[i].To = at(p[0], p[2]), at(p[1], p[3])
+		out[i].From, out[i].FromBy = at("out", p[0], p[2])
+		out[i].To, out[i].ToBy = at("in", p[1], p[3])
 	}
 	return out, nil
 }
@@ -433,7 +443,9 @@ type jsonLeg struct {
 	AircraftType  string         `json:"aircraft_type,omitempty" yaml:"aircraft_type,omitempty"`
 	Registration  string         `json:"registration,omitempty" yaml:"registration,omitempty"`
 	From          *locate.Match  `json:"from,omitempty" yaml:"from,omitempty"`
+	FromBy        string         `json:"from_by,omitempty" yaml:"from_by,omitempty"`
 	To            *locate.Match  `json:"to,omitempty" yaml:"to,omitempty"`
+	ToBy          string         `json:"to_by,omitempty" yaml:"to_by,omitempty"`
 	TakeOffRunway string         `json:"take_off_runway,omitempty" yaml:"take_off_runway,omitempty"`
 	LandingRunway string         `json:"landing_runway,omitempty" yaml:"landing_runway,omitempty"`
 	Out           jsonEvent      `json:"out" yaml:"out"`
@@ -459,7 +471,7 @@ func jsonFlights(c *course.Course, legs []legPlace) []jsonLeg {
 	}
 	out := []jsonLeg{}
 	for _, l := range legs {
-		j := jsonLeg{From: l.From, To: l.To, Out: ev(l.Out), In: ev(l.In),
+		j := jsonLeg{From: l.From, FromBy: l.FromBy, To: l.To, ToBy: l.ToBy, Out: ev(l.Out), In: ev(l.In),
 			OutIsFirstFix: l.OutFirst, InIsLastFix: l.InLast,
 			Cruise: []jsonLevel{}, FlownM: l.Flown, DirectM: l.Direct}
 		if f := l.Flight; f != nil {

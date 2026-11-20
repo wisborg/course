@@ -78,7 +78,9 @@ same way. An airport the store has no map of has no runway.
 
 An airport is the aerodrome the aircraft stood in, or, where the track starts already in the
 air or ends still rolling, the one holding the runway it used; the summary's line then names it
-at that end too.
+at that end too. JSON and YAML say which, as `from_by` and `to_by`: `out` or `in` for the fix
+of that event, `runway` for the runway -- whose middle, not the fix, the airport's `source`
+and `distance_m` are then about.
 
 Cruise is every level held for five minutes or more near the top of the flight, so a step climb
 is several levels and a level-off on the way down is none. A flight tracker's altitudes are

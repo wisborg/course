@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -126,5 +127,24 @@ func TestFlightEnds(t *testing.T) {
 		if s.Departure != c.dep || s.Arrival != c.arr {
 			t.Errorf("%s: departure %v, arrival %v; want %v, %v", c.name, s.Departure, s.Arrival, c.dep, c.arr)
 		}
+	}
+}
+
+// The JSON says what found each airport, and says nothing where none was.
+func TestJSONFlights_SayWhatFoundTheAirports(t *testing.T) {
+	c := &course.Course{Start: time.Date(2026, 11, 19, 22, 28, 39, 0, time.UTC)}
+	got := jsonFlights(c, []legPlace{
+		{From: &locate.Match{Name: "Ryan's Creek Aerodrome"}, FromBy: "runway", To: &locate.Match{Name: "Invercargill Airport"}, ToBy: "in"},
+		{},
+	})
+	if got[0].FromBy != "runway" || got[0].ToBy != "in" {
+		t.Errorf("from by %q, to by %q; want runway, in", got[0].FromBy, got[0].ToBy)
+	}
+	b, err := json.Marshal(got[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "_by") {
+		t.Errorf("a leg with no airports says what found them: %s", b)
 	}
 }
