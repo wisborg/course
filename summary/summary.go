@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -36,6 +37,14 @@ const StreetReachM = 30.0
 // DefaultMaxRows is how many rows an automatic depth may produce.
 const DefaultMaxRows = 25
 
+// FlightDepth is the finest depth Auto names a flight at: the towns it flew
+// over. A flight passes over places rather than along them, and a short one
+// fits street depth's rows easily -- an Islander's quarter of an hour from
+// Stewart Island to Invercargill named three streets of Appleby it crossed a
+// few hundred feet up on final. Its airports are named at its ends all the
+// same; see Summary.Departure.
+const FlightDepth = locate.Locality
+
 // DefaultSpacing is how far apart, in metres, the points looked up are.
 //
 // Close enough that a street a course runs along for a block is seen, and far
@@ -54,6 +63,9 @@ type Options struct {
 	Auto bool
 	// MaxRows is the most rows Auto may produce; 0 is DefaultMaxRows.
 	MaxRows int
+	// Flight says the course is a flight, which Auto names no finer than
+	// FlightDepth.
+	Flight bool
 	// Spacing is the distance between points looked up; 0 is DefaultSpacing.
 	Spacing float64
 	// Language prefers names in a language; see locate.Options.Language.
@@ -193,6 +205,9 @@ func Summarise(ctx context.Context, c *course.Course, src locate.TileSource, o O
 	finest := o.Depth
 	if o.Auto {
 		finest = Depths[len(Depths)-1]
+		if o.Flight {
+			finest = FlightDepth
+		}
 	} else if !isDepth(finest) {
 		return nil, fmt.Errorf("%s is not a depth a summary is reported at", finest)
 	}
@@ -224,7 +239,7 @@ func Summarise(ctx context.Context, c *course.Course, src locate.TileSource, o O
 	walk.dropPuddles()
 	walk.bridge()
 	if o.Auto {
-		for i := len(Depths) - 1; i >= 0; i-- {
+		for i := slices.Index(Depths, finest); i >= 0; i-- {
 			s.Depth = Depths[i]
 			if i > 0 && (lacks(s.Short, s.Depth) || !walk.answers(s.Depth)) {
 				continue

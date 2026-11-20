@@ -27,7 +27,10 @@ type legPlace struct {
 }
 
 // flightLegs are the flights in c, with their runways and airports from the
-// store where it holds them.
+// store where it holds them. An airport is the aerodrome the leg stood in at
+// that end, or else the one holding the runway it used: a tracker that found
+// the aircraft only once it was in the air, or lost it before it stopped,
+// saw it nowhere inside the airport.
 func flightLegs(ctx context.Context, c *course.Course, st *store, lang string) ([]legPlace, error) {
 	src := st.tileSource()
 	var find flight.Finder
@@ -39,10 +42,21 @@ func flightLegs(ctx context.Context, c *course.Course, st *store, lang string) (
 		return nil, err
 	}
 	out := make([]legPlace, len(legs))
+	// Four places a leg: where it left and reached, and the middles of the
+	// runways it took off from and landed on -- the ends again where the
+	// map had no runway.
 	var ends []locate.Coord
+	runway := func(u *flight.Use, e flight.Event) locate.Coord {
+		if u == nil {
+			return locate.Coord{Lat: e.Lat, Lon: e.Lon}
+		}
+		lat, lon := u.Middle()
+		return locate.Coord{Lat: lat, Lon: lon}
+	}
 	for i, l := range legs {
 		out[i].Leg = l
-		ends = append(ends, locate.Coord{Lat: l.Out.Lat, Lon: l.Out.Lon}, locate.Coord{Lat: l.In.Lat, Lon: l.In.Lon})
+		ends = append(ends, locate.Coord{Lat: l.Out.Lat, Lon: l.Out.Lon}, locate.Coord{Lat: l.In.Lat, Lon: l.In.Lon},
+			runway(l.TakeOff, l.Out), runway(l.Landing, l.In))
 	}
 	if src == nil {
 		return out, nil
@@ -51,14 +65,17 @@ func flightLegs(ctx context.Context, c *course.Course, st *store, lang string) (
 	if err != nil {
 		return nil, err
 	}
-	at := func(p locate.Place) *locate.Match {
-		if m, ok := p.Match(locate.Area); ok && m.Kind == "aerodrome" {
-			return &m
+	at := func(ps ...locate.Place) *locate.Match {
+		for _, p := range ps {
+			if m, ok := p.Match(locate.Area); ok && m.Kind == "aerodrome" {
+				return &m
+			}
 		}
 		return nil
 	}
 	for i := range out {
-		out[i].From, out[i].To = at(places[2*i]), at(places[2*i+1])
+		p := places[4*i : 4*i+4]
+		out[i].From, out[i].To = at(p[0], p[2]), at(p[1], p[3])
 	}
 	return out, nil
 }

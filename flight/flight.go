@@ -178,8 +178,15 @@ func Legs(c *course.Course, find Finder) ([]Leg, error) {
 	}
 	for k, r := range runs {
 		var err error
-		up := takeOffFixes(pts, legs[k], r)
-		if legs[k].TakeOff, err = runwayUsed(pts, up, up[0], runwayOverrun, find); err != nil {
+		up, reach := takeOffFixes(pts, legs[k], r), runwayOverrun
+		if r[0] == 0 {
+			// The course began already fast: the tracker found the
+			// aircraft on its roll or after it, and the climb-out, on
+			// the centre line extended, names the runway, as the final
+			// approach does a landing's.
+			up, reach = climbOutFixes(pts, r), finalReach
+		}
+		if legs[k].TakeOff, err = runwayUsed(pts, up, up[0], reach, find); err != nil {
 			return nil, err
 		}
 		down := landingFixes(pts, legs[k], r)
@@ -460,6 +467,25 @@ func takeOffFixes(pts []course.Point, l Leg, r [2]int) []int {
 	return out
 }
 
+// climbOutFixes are the first climbWindow of a fast stretch the course began
+// in: whatever was left of the take-off roll when the tracker found the
+// aircraft, and the climb-out straight ahead of it.
+func climbOutFixes(pts []course.Point, r [2]int) []int {
+	var out []int
+	for i := r[0]; i <= r[1] && pts[i].Elapsed-pts[r[0]].Elapsed <= climbWindow; i++ {
+		out = append(out, i)
+	}
+	return out
+}
+
+// climbWindow is how much of a climb-out first seen in the air is taken as
+// still on the runway's heading: half a minute, sooner than a departure
+// usually turns, and well short of a circuit back over the field -- which
+// crosses the centre line the other way, and would turn the runway round.
+// Measured on a Stewart Island Islander, first seen 600 m past the end of
+// Ryan's Creek's 22 and turning left 17 s later.
+const climbWindow = 30 * time.Second
+
 // landingFixes are the fixes of the leg's landing: the last finalWindow of
 // the approach, lined up with the runway, to the end of the fast stretch,
 // or its last rollWindow where the course has no elevations. The approach
@@ -548,6 +574,12 @@ func runwayUsed(pts []course.Point, idx []int, anchor int, beyond float64, find 
 		best = &Use{Runway: r, Designator: designator(r.Ref, bearing)}
 	}
 	return best, nil
+}
+
+// Middle is the middle of the runway's centre line: inside its airport,
+// wherever an aircraft that used it was first or last seen.
+func (r Runway) Middle() (lat, lon float64) {
+	return (r.Lat1 + r.Lat2) / 2, (r.Lon1 + r.Lon2) / 2
 }
 
 // project is how far along the runway from its first end a position is,

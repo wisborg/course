@@ -11,6 +11,7 @@ import (
 
 	"github.com/wisborg/course"
 	"github.com/wisborg/course/flight"
+	"github.com/wisborg/course/summary"
 )
 
 func TestWriteFlights(t *testing.T) {
@@ -98,6 +99,32 @@ func TestLegTitle_WhatTheFileSays(t *testing.T) {
 	} {
 		if got := legTitle(legPlace{Leg: flight.Leg{Flight: c.f}}); got != c.want {
 			t.Errorf("legTitle(%+v) = %q, want %q", c.f, got, c.want)
+		}
+	}
+}
+
+// The chain's ends take the flight's airports only where the course was
+// already flying or still was, and only at a depth that names no airports
+// of its own.
+func TestFlightEnds(t *testing.T) {
+	from, to, own := &locate.Match{Name: "Departed"}, &locate.Match{Name: "Arrived"}, &locate.Match{Name: "Own"}
+	legs := []legPlace{{Leg: flight.Leg{OutFirst: true, InLast: true}, From: from, To: to}}
+	for _, c := range []struct {
+		name     string
+		s        summary.Summary
+		legs     []legPlace
+		dep, arr *locate.Match
+	}{
+		{"in the air at both ends", summary.Summary{Depth: locate.Locality}, legs, from, to},
+		{"its own airports kept", summary.Summary{Depth: locate.Locality, Departure: own}, legs, own, to},
+		{"from the stand to the stand", summary.Summary{Depth: locate.Locality}, []legPlace{{From: from, To: to}}, nil, nil},
+		{"area depth names them as rows", summary.Summary{Depth: locate.Area}, legs, nil, nil},
+		{"no flight", summary.Summary{Depth: locate.Locality}, nil, nil, nil},
+	} {
+		s := c.s
+		flightEnds(&s, c.legs)
+		if s.Departure != c.dep || s.Arrival != c.arr {
+			t.Errorf("%s: departure %v, arrival %v; want %v, %v", c.name, s.Departure, s.Arrival, c.dep, c.arr)
 		}
 	}
 }

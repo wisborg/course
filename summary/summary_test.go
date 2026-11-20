@@ -116,6 +116,28 @@ func TestAutoTakesTheFinestDepthWithinMaxRows(t *testing.T) {
 	}
 }
 
+// A flight is named no finer than the towns it flew over, however few the
+// streets under it; a depth asked for is still that depth.
+func TestAutoNamesAFlightNoFinerThanFlightDepth(t *testing.T) {
+	c := line(500, 0.0001)
+	w := onlyLevels(world{
+		locate.Country:       always("Land"),
+		locate.Locality:      every("Town", 0.03),
+		locate.Neighbourhood: every("Suburb", 0.01),
+		locate.Street:        every("Street", 0.01),
+	})
+	if s := summarise(t, c, w, Options{Auto: true}); s.Depth != locate.Street {
+		t.Fatalf("on foot, auto chose %s; want street", s.Depth)
+	}
+	s := summarise(t, c, w, Options{Auto: true, Flight: true})
+	if s.Depth != FlightDepth || len(s.Rows) != 2 {
+		t.Errorf("a flight was named at %s with %d rows; want %s with 2", s.Depth, len(s.Rows), FlightDepth)
+	}
+	if s := summarise(t, c, w, Options{Depth: locate.Street, Flight: true}); s.Depth != locate.Street {
+		t.Errorf("street asked for of a flight gave %s", s.Depth)
+	}
+}
+
 // A place that holds the course is a row once the course is in it for
 // minHeld; a shorter crossing is the GPS wobbling over the line. A detour
 // into it and back counts like any other stretch: the course went there.

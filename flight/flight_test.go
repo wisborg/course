@@ -295,3 +295,39 @@ func TestLegs_TheApproachNamesTheRunwayWhenTheRollIsLost(t *testing.T) {
 		t.Errorf("landed on %+v, want 08, named by the approach", u)
 	}
 }
+
+func TestLegs_TheClimbOutNamesTheRunwayWhenTheTrackerFindsTheAircraftInTheAir(t *testing.T) {
+	// First seen 600 m past the west end of 09/27, climbing out west at a
+	// tracker's "0 ft"; then a turn south, and a circuit back east along
+	// the centre line and over the field, as an Islander out of Ryan's
+	// Creek flew it -- and on, east, for ten minutes.
+	c := fly(10, 20,
+		stretch{d: 18 * time.Second, speed: 40, bearing: 270, e0: 0, e1: 150, every: 3 * time.Second},
+		stretch{d: 30 * time.Second, speed: 45, bearing: 180, e0: 150, e1: 250, every: 3 * time.Second},
+		stretch{d: 60 * time.Second, speed: 45, bearing: 90, e0: 250, e1: 300, every: 3 * time.Second},
+		stretch{d: 30 * time.Second, speed: 45, bearing: 0, e0: 300, e1: 300, every: 3 * time.Second},
+		stretch{d: 10 * time.Minute, speed: 50, bearing: 90, e0: 300, e1: 300, every: 3 * time.Second},
+	)
+	c.Points[0].Speed = 40
+	east := func(m float64) float64 { return 20 + m/(111_195*math.Cos(10*math.Pi/180)) }
+	find := func(lat, lon float64) ([]Runway, error) {
+		return []Runway{{Ref: "09/27", Lat1: 10, Lon1: east(600), Lat2: 10, Lon2: east(1400)}}, nil
+	}
+	legs, err := Legs(c, find)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(legs) != 1 || !legs[0].OutFirst {
+		t.Fatalf("legs %+v, want one already moving at the first report", legs)
+	}
+	if u := legs[0].TakeOff; u == nil || u.Designator != "27" {
+		t.Errorf("took off from %+v, want 27, named by the climb-out", u)
+	}
+}
+
+func TestRunway_MiddleIsHalfwayAlong(t *testing.T) {
+	lat, lon := Runway{Lat1: -46.9, Lon1: 168.1, Lat2: -46.898, Lon2: 168.104}.Middle()
+	if math.Abs(lat+46.899) > 1e-9 || math.Abs(lon-168.102) > 1e-9 {
+		t.Errorf("middle %v, %v; want -46.899, 168.102", lat, lon)
+	}
+}

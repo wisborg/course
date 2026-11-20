@@ -19,7 +19,9 @@ time the course entered a different place, with how far in it was.
 `neighbourhood`, `area` (a park, a campus, an airport) or `street`. Named water — a sea, a
 strait, a bay — is named at every depth. The default, `auto`, takes the finest depth whose
 change log has no more than `--max-rows` rows (25): a local run is named street by street,
-and a flight falls back to countries and seas by itself. Auto only considers depths that
+a flight no finer than the towns it flew over -- a short hop fits street depth's rows easily,
+but passes over its streets rather than along them -- and a long flight falls back to
+countries and seas by itself. Auto only considers depths that
 name something along the course and that the store holds the map for, and says on stderr
 when it lacks some.
 
@@ -70,7 +72,13 @@ the tracker's reach for an hour over the ocean is still one flight; only slow re
 The runways are the ones the aircraft rolled along, from the OpenStreetMap runways in the store
 round each airport -- the same map a summary fetches to name the airports -- and the end named
 is the one it ran toward. A landing is also known by its final approach, lined up with the
-runway's centre line, so a runway is named even when the roll went unreported. An airport the store has no map of has no runway.
+runway's centre line, so a runway is named even when the roll went unreported; and a take-off
+the tracker only saw once it was in the air by its first half-minute's climb-out, lined up the
+same way. An airport the store has no map of has no runway.
+
+An airport is the aerodrome the aircraft stood in, or, where the track starts already in the
+air or ends still rolling, the one holding the runway it used; the summary's line then names it
+at that end too.
 
 Cruise is every level held for five minutes or more near the top of the flight, so a step climb
 is several levels and a level-off on the way down is none. A flight tracker's altitudes are

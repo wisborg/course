@@ -58,8 +58,9 @@ line, and shown in --detailed.
 --depth is the finest level named: country, region, city, locality, macrohood,
 neighbourhood, area (a park, a campus, an airport) or street. Named water -- a sea, a strait, a bay -- is named at
 every depth. The default, auto, takes the finest depth whose change log fits
---max-rows rows: a local run is named street by street, and a flight falls back
-to regions and countries by itself.
+--max-rows rows: a local run is named street by street, a flight no finer than
+the towns it flew over -- the airports at its ends are named all the same --
+and a long one falls back to regions and countries by itself.
 
 A flight -- a stretch faster than anything taxis -- gets a block after the
 summary: what flew, from where and which runway, its out, off, on and in times,
@@ -184,18 +185,19 @@ func runSummary(cmd *cobra.Command, args []string) error {
 	if err := st.empty(); err != nil {
 		return err
 	}
+	legs, err := flightLegs(cmd.Context(), c, st, summaryOpts.language)
+	if err != nil {
+		return err
+	}
 	s, err := summary.Summarise(cmd.Context(), c, st.tileSource(), summary.Options{
-		Depth: depth, Auto: auto, MaxRows: summaryOpts.maxRows,
+		Depth: depth, Auto: auto, MaxRows: summaryOpts.maxRows, Flight: len(legs) > 0,
 		Language: summaryOpts.language, Boundaries: st.boundarySource(),
 		Holdings: st.holdings(), Prefix: pre, SuburbGap: summaryOpts.gap,
 	})
 	if err != nil {
 		return err
 	}
-	legs, err := flightLegs(cmd.Context(), c, st, summaryOpts.language)
-	if err != nil {
-		return err
-	}
+	flightEnds(s, legs)
 	var all []locate.Match
 	for _, l := range legs {
 		for _, m := range []*locate.Match{l.From, l.To} {
@@ -272,6 +274,23 @@ func runSummary(cmd *cobra.Command, args []string) error {
 		writeFooter(out, c, s, credits, u)
 	}
 	return nil
+}
+
+// flightEnds gives the chain the airports the flight block names, at an end
+// where the course was already flying or still was: there the course's own
+// first or last fix is outside the airport, and only the runway, which the
+// leg's airport is found by, says which it was. At area depth or finer the
+// airports are rows, and are left to them.
+func flightEnds(s *summary.Summary, legs []legPlace) {
+	if len(legs) == 0 || s.Depth >= locate.Area {
+		return
+	}
+	if first := legs[0]; s.Departure == nil && first.OutFirst {
+		s.Departure = first.From
+	}
+	if last := legs[len(legs)-1]; s.Arrival == nil && last.InLast {
+		s.Arrival = last.To
+	}
 }
 
 // writeShortfall says, on stderr so it reaches a person whatever the format,
