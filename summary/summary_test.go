@@ -582,3 +582,76 @@ func TestRowsCarryTheirLength(t *testing.T) {
 		t.Errorf("the rows add up to %.0f m of a 3.3 km course", total)
 	}
 }
+
+// A suburb whose label is farther than the town's, by more than
+// SuburbMarginM, is not where the course was; one within the margin, one an
+// outline holds, and one in a place with no town answer are kept.
+func TestASuburbFartherThanTheTownIsDropped(t *testing.T) {
+	near := func(l locate.Level, name string, d float64) locate.Match {
+		return locate.Match{Level: l, Name: name, Source: locate.Near, DistanceM: d}
+	}
+	in := func(l locate.Level, name string) locate.Match {
+		return locate.Match{Level: l, Name: name, Source: locate.Contained}
+	}
+	street := near(locate.Street, "Ballarat Street", 5)
+	for _, tc := range []struct {
+		name    string
+		matches []locate.Match
+		want    []string
+	}{
+		{"the town centre",
+			[]locate.Match{near(locate.Locality, "Queenstown", 11), near(locate.Macrohood, "Fernhill", 1812), near(locate.Neighbourhood, "Boydtown", 670), street},
+			[]string{"Queenstown", "Ballarat Street"}},
+		{"two labels a few metres apart",
+			[]locate.Match{near(locate.Locality, "Town", 5), near(locate.Neighbourhood, "Old Town", 10)},
+			[]string{"Town", "Old Town"}},
+		{"just outside the margin",
+			[]locate.Match{near(locate.Locality, "Town", 100), near(locate.Neighbourhood, "Suburb", 100+SuburbMarginM+1)},
+			[]string{"Town"}},
+		{"a suburb nearer than the town",
+			[]locate.Match{near(locate.Locality, "City", 2000), near(locate.Neighbourhood, "Suburb", 400)},
+			[]string{"City", "Suburb"}},
+		{"a suburb an outline holds",
+			[]locate.Match{near(locate.Locality, "Town", 10), in(locate.Neighbourhood, "Suburb")},
+			[]string{"Town", "Suburb"}},
+		{"a town an outline holds",
+			[]locate.Match{in(locate.Locality, "Council"), near(locate.Neighbourhood, "Suburb", 900)},
+			[]string{"Council", "Suburb"}},
+		{"no town",
+			[]locate.Match{near(locate.Neighbourhood, "Suburb", 900)},
+			[]string{"Suburb"}},
+	} {
+		walk := track{places: []locate.Place{{Matches: tc.matches}}}
+		walk.dropFarSuburbs()
+		var got []string
+		for _, m := range walk.places[0].Matches {
+			got = append(got, m.Name)
+		}
+		if strings.Join(got, ", ") != strings.Join(tc.want, ", ") {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A row named by the prefix, and nothing finer than a town, is not named
+// again after it; a suburb of the same name is. A course that never leaves
+// the prefix is the prefix alone.
+func TestOneLinerDoesNotRepeatThePrefix(t *testing.T) {
+	town := locate.Match{Level: locate.Locality, Name: "Queenstown"}
+	street := func(n string) locate.Match { return locate.Match{Level: locate.Street, Name: n} }
+	row := func(length float64, ms ...locate.Match) Row { return Row{Places: ms, Length: length} }
+	s := &Summary{Depth: locate.Street, Prefix: "Queenstown", Rows: []Row{
+		row(420, town), row(100, town, street("Ballarat Street")), row(300, town, street("Stanley Street"))}}
+	if got := s.OneLiner(); got != "Queenstown: Ballarat Street → Stanley Street" {
+		t.Errorf("a stretch named by the prefix: %q", got)
+	}
+	sydney := Row{Places: []locate.Match{{Level: locate.City, Name: "Sydney"}, {Level: locate.Neighbourhood, Name: "Sydney"}}}
+	s = &Summary{Depth: locate.Neighbourhood, Prefix: "Sydney", Rows: []Row{sydney, row(500, locate.Match{Level: locate.Neighbourhood, Name: "Woolloomooloo"})}}
+	if got := s.OneLiner(); got != "Sydney: Sydney → Woolloomooloo" {
+		t.Errorf("a suburb named as its city: %q", got)
+	}
+	s = &Summary{Depth: locate.Neighbourhood, Prefix: "Queenstown", Rows: []Row{row(800, town)}}
+	if got := s.OneLiner(); got != "Queenstown" {
+		t.Errorf("a course only in the prefix: %q", got)
+	}
+}

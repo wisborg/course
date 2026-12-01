@@ -151,6 +151,11 @@ which are kept out of the repository:
 - **Without suburb outlines, a neighbourhood is the nearest label** -- "Koreatown", "Ben
   Buckler". osmbase now prefers a suburb label in reach, and with outlines built from an
   extract (`osmbase boundaries --osm`) neighbourhoods are answered by containment.
+- **A town's label is its centre, and the centre has no suburb label.** A walk on Queenstown's
+  waterfront, 11 m from the town's label, was in Boydtown, the nearest suburb label 670 m
+  off; a run in west Horsens was in Vestermark. A nearest-label suburb more than 50 m farther
+  than the nearest-label town is dropped, and the row is the town. It costs a district mapped
+  as a town -- round Parliament House, Forrest is South Canberra -- which is coarse, not wrong.
 - **An outline crossing is a fact, not flicker.** A run along Powells Creek, the boundary
   between two suburbs, crossed it every 150 m; answers that hold the course fold only below
   100 m, where the limits above are for nearest-label answers.

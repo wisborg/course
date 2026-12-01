@@ -237,6 +237,7 @@ func Summarise(ctx context.Context, c *course.Course, src locate.TileSource, o O
 	}
 	walk := track{c: c, idx: idx, places: places}
 	walk.dropPuddles()
+	walk.dropFarSuburbs()
 	walk.bridge()
 	if o.Auto {
 		for i := slices.Index(Depths, finest); i >= 0; i-- {
@@ -604,6 +605,47 @@ func (t track) dropPuddles() {
 	}
 }
 
+// SuburbMarginM is how much farther, in metres, the nearest suburb's label
+// may be than the nearest town's for the suburb to be named; see
+// dropFarSuburbs.
+const SuburbMarginM = 50.0
+
+// dropFarSuburbs takes out a neighbourhood or macrohood answered by the
+// nearest label when the nearest town's label is closer, by more than
+// SuburbMarginM, than it.
+//
+// Where no outline holds a point, its suburb is the nearest suburb label,
+// however far off. A town's label is put at its centre, and the centre seldom
+// has a suburb label of its own, so a walk along Queenstown's waterfront, 11 m
+// from the label of Queenstown, was "in" Boydtown, the nearest suburb label
+// 670 m away; a run on the west side of Horsens was in Vestermark and
+// Bækkelund, both farther than Horsens. A point nearer the town's label than
+// any suburb's is in the town, as far as labels can say. The margin is for
+// two labels a few metres apart, where which is nearer says nothing.
+//
+// It costs a district mapped as a town: South Canberra's label is by
+// Parliament House, and a run round it loses Barton and Forrest to South
+// Canberra -- but South Canberra holds both, where Boydtown and Vestermark
+// were not where the course went. A suburb an outline holds is not touched.
+func (t track) dropFarSuburbs() {
+	for i := range t.places {
+		pl := &t.places[i]
+		town, ok := pl.Match(locate.Locality)
+		if !ok || town.Source != locate.Near {
+			continue
+		}
+		kept := pl.Matches[:0]
+		for _, m := range pl.Matches {
+			if (m.Level == locate.Macrohood || m.Level == locate.Neighbourhood) &&
+				m.Source == locate.Near && m.DistanceM > town.DistanceM+SuburbMarginM {
+				continue
+			}
+			kept = append(kept, m)
+		}
+		pl.Matches = kept
+	}
+}
+
 // run is a stretch of looked-up points with the same names.
 type run struct {
 	first, last int // into track.idx
@@ -883,7 +925,17 @@ func (r Row) Label() string {
 // airports at the ends of a flight beside the first and last names.
 func (s *Summary) OneLiner() string {
 	var parts []string
-	add := func(l string) {
+	add := func(r Row) {
+		l := r.Label()
+		// A row named by the prefix and nothing finer than a town is the
+		// centre of the town, which has no suburb label of its own, and
+		// "Queenstown: Queenstown → Ballarat Street" says it twice. A suburb
+		// of the same name as its city is a place of its own: the suburb of
+		// Sydney is the city centre, and "Sydney: Sydney → Woolloomooloo"
+		// says where in Sydney the run began.
+		if l == s.Prefix && r.finest() <= locate.Locality {
+			return
+		}
 		if l != "" && (len(parts) == 0 || parts[len(parts)-1] != l) {
 			parts = append(parts, l)
 		}
@@ -892,7 +944,7 @@ func (s *Summary) OneLiner() string {
 	for i := 0; i < len(s.Rows); i++ {
 		r := s.Rows[i]
 		if !streets || r.finest() >= locate.Area {
-			add(r.Label())
+			add(r)
 			continue
 		}
 		// At street depth, a stretch on no named way and in no area -- a
@@ -917,7 +969,7 @@ func (s *Summary) OneLiner() string {
 		}
 		if length >= gap || other {
 			for k := i; k < j; k++ {
-				add(s.Rows[k].Label())
+				add(s.Rows[k])
 			}
 		}
 		i = j - 1
@@ -936,7 +988,11 @@ func (s *Summary) OneLiner() string {
 		}
 	}
 	line := strings.Join(loops(parts), " → ")
-	if s.Prefix != "" && line != "" {
+	if s.Prefix != "" {
+		if line == "" {
+			// Every row was the prefix: the course stayed in it.
+			return s.Prefix
+		}
 		line = s.Prefix + ": " + line
 	}
 	return line
