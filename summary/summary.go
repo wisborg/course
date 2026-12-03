@@ -623,12 +623,11 @@ const SuburbMarginM = 50.0
 // any suburb's is in the town, as far as labels can say. The margin is for
 // two labels a few metres apart, where which is nearer says nothing.
 //
-// It costs a district mapped as a town: South Canberra's label is by
-// Parliament House, and without suburb outlines a run round it had Kingston
-// and Forrest, the nearest suburb labels, and now has South Canberra.
-// Coarser, but not wrong -- and with the ACT's outlines the run was in Barton
-// and Capital Hill, in neither of the suburbs it lost. A suburb an outline
-// holds is not touched.
+// It costs a district mapped as a town, such as South Canberra: its label is
+// by Parliament House, so the suburbs round it, whose labels are farther
+// off, give way to the district's name. Coarser, but not wrong, where a
+// nearest suburb label can be both. A suburb an outline holds is not
+// touched.
 func (t track) dropFarSuburbs() {
 	for i := range t.places {
 		pl := &t.places[i]

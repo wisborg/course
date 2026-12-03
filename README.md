@@ -279,12 +279,14 @@ so no pause can be located in one, and `summary` says so rather than that there 
 
 An [osmbase](https://github.com/wisborg/osmbase) store: `osmbase boundaries` for country,
 region and sea outlines, and `osmbase fetch` for the map the finer levels are read from.
+A name read from OpenStreetMap data owes its credit, which `summary` prints with every
+answer and writes into its JSON; see [NOTICE](NOTICE).
 
 Without suburb outlines a suburb is the nearest suburb label, and a summary drops one that
-is farther off than the town's own label (see `docs/plan.md`). Where OpenStreetMap maps
-suburbs as administrative boundaries, `osmbase boundaries --osm EXTRACT` builds their
-outlines from an extract, and a suburb is then the one the course was in. Australia's are
-mapped that way:
+is more than 50 m farther off than the nearest town label (see `docs/plan.md`). Where
+OpenStreetMap maps suburbs as administrative boundaries, `osmbase boundaries --osm EXTRACT`
+builds their outlines from an extract, and a suburb is then the one the course was in.
+Australia's are mapped that way:
 
 ```
 osmbase boundaries --osm https://download.geofabrik.de/australia-oceania/australia-latest.osm.pbf \
@@ -295,8 +297,6 @@ osmbase boundaries --osm https://download.geofabrik.de/australia-oceania/austral
 from Natural Earth; kept, a state is named as the town on a bridge no suburb reaches. New
 Zealand's and Denmark's extracts hold regions and districts but no suburbs, and their
 outlines name a district where a summary would otherwise name the town.
-A name read from OpenStreetMap data owes its credit, which `summary` prints with every
-answer and writes into its JSON; see [NOTICE](NOTICE).
 
 ## The map
 

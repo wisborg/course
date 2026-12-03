@@ -155,7 +155,8 @@ which are kept out of the repository:
   waterfront, 11 m from the town's label, was in Boydtown, the nearest suburb label 670 m
   off; a run in west Horsens was in Vestermark. A nearest-label suburb more than 50 m farther
   than the nearest-label town is dropped, and the row is the town. It costs a district mapped
-  as a town -- round Parliament House, Forrest is South Canberra -- which is coarse, not wrong.
+  as a town -- round Parliament House, the suburbs give way to South Canberra -- which is
+  coarse, not wrong.
 - **An outline crossing is a fact, not flicker.** A run along Powells Creek, the boundary
   between two suburbs, crossed it every 150 m; answers that hold the course fold only below
   100 m, where the limits above are for nearest-label answers.
