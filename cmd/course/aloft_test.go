@@ -236,7 +236,20 @@ func TestMap3DFlight(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatalf("map: %v\n%s", err, stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "the flight at its height, up to 10668 m, its shadow on the ground") {
+	if !strings.Contains(stdout.String(), "the flight at its height, up to 10668 m, its shadow on the ground\n") {
 		t.Errorf("the report does not say the flight is drawn at its height:\n%s", stdout.String())
+	}
+
+	// Without its shadow, as --shadow=false or the style asks.
+	for _, flag := range []string{"--shadow=false", "--set=view.shadow=false"} {
+		resetNow(mapCmd)
+		stdout.Reset()
+		root.SetArgs([]string{"map", "--3d", flag, "--store", filepath.Join(dir, "store"), "--out", filepath.Join(dir, "flight.png"), "--width", "400", "--height", "250", gpx})
+		if err := root.Execute(); err != nil {
+			t.Fatalf("map %s: %v\n%s", flag, err, stderr.String())
+		}
+		if !strings.Contains(stdout.String(), "the flight at its height, up to 10668 m\n") {
+			t.Errorf("%s: the report still has a shadow:\n%s", flag, stdout.String())
+		}
 	}
 }

@@ -346,7 +346,8 @@ greener woods and darker lines suit it best.
 A flight -- a course with one in it, as the [flight block](#flights) finds it, with altitudes --
 is drawn in the air instead: the course and its colouring at the altitude recorded, from stand
 to stand, with its shadow thin and grey on the ground under it, so that a line high over a
-place is not taken for one on the ground beyond it. A stretch behind a hill is drawn faintly,
+place is not taken for one on the ground beyond it; `--shadow=false` (or `view.shadow: false`)
+draws the flight alone. A stretch behind a hill is drawn faintly,
 and the camera keeps room above the course for its height. The altitude is never drawn below
 the ground: a flight tracker reports an aircraft on the ground at 0 wherever the airport is,
 and a barometer reads a little low on the way down. Hills drawn higher by `view.exaggeration`
@@ -428,6 +429,7 @@ view:
   mode: flat             # flat, or 3d; --3d is the same
   heading: auto          # with 3d, degrees from north, or auto; --heading is the same
   pitch: 35              # with 3d, degrees below the horizontal, 10 to 90
+  shadow: true           # with 3d, a flight's track on the ground under it; --shadow is the same
 legend:
   position: auto         # a corner, auto, or none; --legend is the same
 markers:

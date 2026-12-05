@@ -111,6 +111,9 @@ func buildStyle(cmd *cobra.Command) (mapstyle.Style, error) {
 	if cmd.Flags().Changed("contours") {
 		st.Map.Contours = mapOpts.contours
 	}
+	if cmd.Flags().Changed("shadow") {
+		st.View.Shadow = mapOpts.shadow
+	}
 	if cmd.Flags().Changed("3d") {
 		st.View.Mode = "flat"
 		if mapOpts.threeD {

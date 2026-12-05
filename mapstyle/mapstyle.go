@@ -141,6 +141,9 @@ type View struct {
 	FOV float64 `yaml:"fov"`
 	// Exaggeration is how many times their height hills are drawn in 3d.
 	Exaggeration float64 `yaml:"exaggeration"`
+	// Shadow draws, under a flight drawn in 3d at its height, its track on
+	// the ground, thin and grey.
+	Shadow bool `yaml:"shadow"`
 }
 
 // ViewModes are the values View.Mode takes.
@@ -246,7 +249,7 @@ func Default() Style {
 		Units:      Units{System: "metric", Distance: "auto", Elevation: "auto", Speed: "auto", Pace: "auto", Temperature: "auto"},
 		Text:       Text{Size: 13},
 		Map:        Map{LabelSize: "auto", Contours: true},
-		View:       View{Mode: "flat", Heading: "auto", Pitch: 35, FOV: 40, Exaggeration: 1},
+		View:       View{Mode: "flat", Heading: "auto", Pitch: 35, FOV: 40, Exaggeration: 1, Shadow: true},
 		Legend:     Legend{Position: "auto"},
 		Markers:    Markers{Every: "auto", Style: "disc", Ends: "pin"},
 		Colouring:  Colouring{By: "none", GradeCap: 15, PowerSource: "auto", TemperatureSource: "auto", Width: 3},
@@ -393,7 +396,7 @@ var (
 		"units":     {"system", "distance", "elevation", "speed", "pace", "temperature"},
 		"text":      {"size"},
 		"map":       {"label-size", "terrain", "contours"},
-		"view":      {"mode", "heading", "pitch", "fov", "exaggeration"},
+		"view":      {"mode", "heading", "pitch", "fov", "exaggeration", "shadow"},
 		"legend":    {"position"},
 		"markers":   {"every", "style", "ends"},
 		"colouring": {"by", "grade-cap", "power-source", "temperature-source", "width"},
@@ -730,6 +733,7 @@ var descriptions = map[string]string{
 	"view.pitch":                   "With 3d, how far below the horizontal the camera looks, in degrees, from\n10 to 90 (straight down).",
 	"view.fov":                     "With 3d, the camera's vertical field of view, in degrees; wider takes in\nmore and draws the ground near the camera larger than the distance.",
 	"view.exaggeration":            "With 3d, how many times their height hills are drawn; 1 is true to life.",
+	"view.shadow":                  "With 3d, draw a flight's track on the ground under it, thin and grey, where\nthe flight itself is drawn at its height: it says which place the flight\nwas over. --shadow is the same as setting it.",
 	"legend":                       "The legend saying what each line or colour is.",
 	"legend.position":              "top-left, top-right, bottom-left or bottom-right; auto for whichever covers\nleast of the course; none for no legend. --legend is the same as setting it.",
 	"markers":                      "The distance markers, on a course whose file recorded distance, and the\nstart and finish.",

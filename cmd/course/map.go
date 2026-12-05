@@ -56,6 +56,7 @@ var mapOpts struct {
 	terrain       bool
 	contours      bool
 	threeD        bool
+	shadow        bool
 	heading       string
 	terrainSource string
 	terrainStore  string
@@ -96,7 +97,7 @@ view is offered before it is fetched, which tells Mapterhorn's host the area.
 over the course, the ground shaped by its heights: the course, its markers and
 references lie on the ground and follow it over hills. A flight is drawn in
 the air instead, at its altitude and never below the ground, with its shadow
-on the ground under it. It needs the terrain, and offers it as --terrain does. The camera takes in the whole course; --heading
+on the ground under it unless --shadow=false. It needs the terrain, and offers it as --terrain does. The camera takes in the whole course; --heading
 says which way it looks, and the view settings of a style its pitch, lens and
 how much the hills are exaggerated.
 
@@ -151,6 +152,7 @@ func init() {
 	mapCmd.PersistentFlags().BoolVar(&mapOpts.terrain, "terrain", false, "shade the shape of the ground under the map, and draw contour lines; what the terrain store lacks is offered before it is fetched; the same as --set map.terrain=..., and before any --set")
 	mapCmd.PersistentFlags().BoolVar(&mapOpts.threeD, "3d", false, "draw the map in perspective from a camera in the sky, the ground shaped by its heights and the course lying over it; needs the terrain, and offers it as --terrain does; the same as --set view.mode=3d, and before any --set")
 	mapCmd.PersistentFlags().StringVar(&mapOpts.heading, "heading", "auto", "with --3d, the compass bearing the camera looks along, in degrees, 0 looking north; auto for the one that shows the course largest; the same as --set view.heading=..., and before any --set")
+	mapCmd.PersistentFlags().BoolVar(&mapOpts.shadow, "shadow", true, "with --3d, draw a flight's track on the ground under it, thin and grey, where the flight is drawn at its height; --shadow=false for the flight alone; the same as --set view.shadow=..., and before any --set")
 	mapCmd.PersistentFlags().BoolVar(&mapOpts.contours, "contours", true, "with --terrain, draw contour lines; --contours=false for the shading alone; the same as --set map.contours=..., and before any --set")
 	f.StringVar(&mapOpts.terrainSource, "terrain-source", defaultTerrainSource, "with --terrain, where terrain the store lacks is fetched from, after asking: a host's address, or a directory of its archives")
 	f.StringVar(&mapOpts.terrainStore, "terrain-store", "", "with --terrain, where the terrain is kept (default: beside the map's store, its name ending -terrain)")
@@ -436,7 +438,10 @@ func runMap(cmd *cobra.Command, args []string) error {
 	var aerial render.Drawing
 	if air != nil {
 		aerial = render.Drawing{Lines: drawing.Lines, Gradients: drawing.Gradients}
-		drawing.Lines, drawing.Gradients = routemap.Faint(c, sec.From, sec.To, view, own, look.actLooks[0], scale), nil
+		drawing.Lines, drawing.Gradients = nil, nil
+		if st.View.Shadow {
+			drawing.Lines = routemap.Faint(c, sec.From, sec.To, view, own, look.actLooks[0], scale)
+		}
 	}
 	drawing = routemap.WithReferences(drawing, refs, look.refInks, look.refLooks, inks.Halo, scale, view, routemap.FromCourse("", c).Points)
 	// In 3d the lines are draped, so they follow the ground, but the
@@ -531,7 +536,10 @@ func runMap(cmd *cobra.Command, args []string) error {
 	if threeD {
 		camera = cameraLine(cam, st.View, set)
 		if air != nil {
-			camera += fmt.Sprintf("; the flight at its height, up to %s, its shadow on the ground", short(slices.Max(air.hs[sec.From:sec.To+1]), set))
+			camera += fmt.Sprintf("; the flight at its height, up to %s", short(slices.Max(air.hs[sec.From:sec.To+1]), set))
+			if st.View.Shadow {
+				camera += ", its shadow on the ground"
+			}
 		}
 	}
 	var section string
