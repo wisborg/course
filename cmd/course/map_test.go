@@ -265,6 +265,18 @@ func TestMapCompare(t *testing.T) {
 		t.Error("the legend has no colour bar")
 	}
 
+	// A section of the run, too short to find the reference by, is
+	// coloured from the comparison of all of it.
+	resetNow(mapCmd)
+	stdout.Reset()
+	root.SetArgs([]string{"map", "--store", store, "--out", out, "--width", "400", "--height", "300", "--start", "20s", "--end", "40s", "--compare", ref, run})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("map of a section: %v\n%s", err, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "section") || !strings.Contains(stdout.String(), "compared   against ref") {
+		t.Errorf("a section compared:\n%s", stdout.String())
+	}
+
 	resetNow(mapCmd)
 	root.SetArgs([]string{"map", "--store", store, "--out", out, "--compare", plan, run})
 	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "no times") {
@@ -467,5 +479,64 @@ func TestMapLineStyle(t *testing.T) {
 	img = draw("--reference", far)
 	if !hasColour(img, solid, 200, 1000, 100, 900) {
 		t.Error("beside a reference drawn whole, the course is not drawn solid")
+	}
+}
+
+// --start and --end draw a section: the report says which, along and into
+// the course, and the picture is named for it, so it does not overwrite the
+// map of the whole course. A section of several files drawn separately, and
+// a bare number, are refused.
+func TestMapSection(t *testing.T) {
+	defer func(f func() bool) { stdinAnswerable = f }(stdinAnswerable)
+	stdinAnswerable = func() bool { return false }
+	resetFlags(t, mapCmd)
+
+	dir := t.TempDir()
+	t.Chdir(dir)
+	gpx := filepath.Join(dir, "run.gpx")
+	writeLine(t, gpx, 10, 20, 0.0002, 120) // two minutes, about 2.6 km
+	store := filepath.Join(dir, "store")
+
+	run := func(args ...string) (string, error) {
+		t.Helper()
+		resetNow(mapCmd)
+		var stdout, stderr bytes.Buffer
+		root.SetOut(&stdout)
+		root.SetErr(&stderr)
+		root.SetArgs(append([]string{"map", "--store", store, "--width", "400", "--height", "300"}, args...))
+		defer root.SetArgs(nil)
+		err := root.Execute()
+		return stdout.String(), err
+	}
+	out, err := run("--start", "30s", "--end", "1:00", gpx)
+	if err != nil {
+		t.Fatalf("map: %v", err)
+	}
+	if !strings.Contains(out, "run-30s-1.00.png, 400 by 300\nsection    0.66 to 1.31 km of 2.61 km, 0:00:30 to 0:01:00 into it\n") {
+		t.Errorf("the report does not say which section:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "run-30s-1.00.png")); err != nil {
+		t.Errorf("the section's picture: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "run.png")); !os.IsNotExist(err) {
+		t.Errorf("the section was written as the whole course's map: %v", err)
+	}
+
+	later := filepath.Join(dir, "later.gpx")
+	b, err := os.ReadFile(gpx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(later, bytes.ReplaceAll(b, []byte("T06:"), []byte("T07:")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run("--start", "1km", "--separate", gpx, later); err == nil || !strings.Contains(err.Error(), "--separate") {
+		t.Errorf("a section of separate files: %v", err)
+	}
+	if _, err := run("--start", "1", gpx); err == nil || !strings.Contains(err.Error(), "1km") {
+		t.Errorf("a bare number: %v", err)
+	}
+	if _, err := run("--end", "1h", "--start", "5km", gpx); err == nil || !strings.Contains(err.Error(), "past the course's finish") {
+		t.Errorf("a section past the finish: %v", err)
 	}
 }

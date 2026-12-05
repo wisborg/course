@@ -343,6 +343,31 @@ long course corner to corner. `view.pitch` (35° below the horizontal), `view.fo
 `view.exaggeration` (1, true to life) are the rest of the camera. The `outdoors` palette's
 greener woods and darker lines suit it best.
 
+```
+./course map --start 12km --end 15km marathon.fit         # -> marathon-12km-15km.png
+./course map --start 1h05m --end 1:20:00 marathon.fit
+./course map --start 2026-04-20T10:41:00-04:00 --colour pace marathon.fit
+```
+
+`--start` and `--end` draw a section of the course in detail -- the loops through a park, the
+streets round a finish -- rather than all of it. The view fits the section, and the rest of
+the course is drawn thin and grey where it passes through, so the way in and out, and a
+stretch run again later, is seen without being taken for the section. Each is a distance along
+the course (`12km`, `7.5mi`, `3nm`), a time into it (`45m`, `1h23m45s`, `1:30`, `1:23:45`, the
+rightmost part always seconds) or a moment with its zone (`2026-04-20T10:41:00-04:00`, `...Z`),
+as videofx's `--start` and `--end` take them -- only metres are not, as `m` is minutes there --
+and the two need not be given the same way. A bare number is refused, being as likely
+kilometres as seconds. Either may be left out, for the course's own start or finish; an end
+past the finish is the finish. The section is from the first point at or past `--start` to the
+last at or before `--end`, and the report says where that is.
+
+A section's distance markers are counted from the course's start, and as far apart as suit the
+section's length, so two kilometres of a marathon have one at each kilometre; its pins are only
+the start and finish it reaches. A colouring is the section's alone, its scale fitted to it,
+and `--compare` colours the section from a comparison of the whole run. The band above the map
+is still the whole activity's. Unless `--out` names it, the picture is named for the section,
+so it does not overwrite the map of all of it.
+
 The course is drawn thin and translucent, without a halo, so the streets, paths and names
 under it show through. Where a reference is drawn whole beside it (see below), the lines are
 drawn opaque instead, with a slim halo: two translucent lines over one another mix into a

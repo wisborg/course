@@ -63,6 +63,7 @@ var mapOpts struct {
 	mapSubtitle   string
 	stats         []string
 	weather       bool
+	start, end    string
 }
 
 var mapCmd = &cobra.Command{
@@ -96,6 +97,15 @@ references lie on the ground and follow it over hills. It needs the terrain,
 and offers it as --terrain does. The camera takes in the whole course; --heading
 says which way it looks, and the view settings of a style its pitch, lens and
 how much the hills are exaggerated.
+
+--start and --end draw a section of the course in detail: the view fits the
+section, and the rest of the course is drawn thin and grey where it passes
+through, so the way it comes and goes is seen without being taken for the
+section. Each is a distance along the course (12km, 7.5mi), a time into it
+(45m, 1h23m45s, 1:23:45) or a moment with its zone
+(2026-08-01T09:03:12+01:00); a bare number is refused, as it could be either.
+Its distance markers count from the course's start, as far apart as suit the
+section's length, and a colouring is of the section alone.
 
 A band above the map can carry --map-title and --map-subtitle, --stats from
 the activity -- distance, time, pace and the like -- and with --weather an icon
@@ -144,6 +154,8 @@ func init() {
 	f.StringVar(&mapOpts.mapSubtitle, "map-subtitle", "", "a line under the map's title, in the band above the map: a date, a place, an event")
 	f.StringSliceVar(&mapOpts.stats, "stats", nil, "numbers from the activity in the band above the map, comma-separated or repeated, in the order given: auto (distance, time, pace on foot or speed otherwise, ascent and heart rate, those the course has), "+statNames()+"; power and temperature read the sensor --power-source and --temperature-source say")
 	f.BoolVar(&mapOpts.weather, "weather", false, "the weather the course was done in, in the band above the map: an icon of the most significant weather met, the temperatures, the wind and the dew point, from Open-Meteo's model as summary --weather has it; NOTE that fetching it sends the area and hours of the course to open-meteo.com, once")
+	f.StringVar(&mapOpts.start, "start", "", "draw only the section of the course from here, in detail: a distance along it (12km, 7.5mi, 3nm), a time into it (45m, 1h23m45s, 1:30, 1:23:45) or a moment with its zone (2026-08-01T09:03:12+01:00)")
+	f.StringVar(&mapOpts.end, "end", "", "draw only the section of the course up to here, in detail; the same forms as --start")
 	f.StringArrayVar(&mapOpts.fonts, "font", nil, "a TrueType or OpenType font to write names in when the built-in font lacks their letters; repeat for several")
 	root.AddCommand(mapCmd)
 }
@@ -171,6 +183,20 @@ func runMap(cmd *cobra.Command, args []string) error {
 	}
 	if len(c.Points) == 0 {
 		return errors.New("the course has no positions to draw")
+	}
+	sec, sectioned, err := sectionFlags(c)
+	if err != nil {
+		return err
+	}
+	// What is worked out over what the map is of -- its view, its colours
+	// -- is worked out over the section; what is about the activity, over
+	// all of it.
+	part := c
+	if sectioned {
+		if mapOpts.separate {
+			return errors.New("--start and --end draw a section of one course; merge the files, without --separate")
+		}
+		part = sec.part(c)
 	}
 	metric := st.Colouring.By
 	if metric == "none" {
@@ -239,6 +265,9 @@ func runMap(cmd *cobra.Command, args []string) error {
 	out := mapOpts.out
 	if out == "" {
 		out = nameOf(args[0]) + ".png"
+		if sectioned {
+			out = sectionName(nameOf(args[0]), sec.start, sec.end) + ".png"
+		}
 	}
 	legs := activities
 	if !mapOpts.separate && len(args) > 1 && (mapOpts.greatCircle == "each" || mapOpts.greatCircle == "both") {
@@ -266,6 +295,12 @@ func runMap(cmd *cobra.Command, args []string) error {
 	// Flat, the view fits the course. In 3d it is the ground the camera
 	// sees, out into the haze, as the map to drape over the terrain; the
 	// course is drawn into it as onto a flat map, so it lies on the ground.
+	// A section's view fits the section alone: a reference going elsewhere
+	// is drawn where it crosses it, and does not widen it.
+	viewRefs := refs
+	if sectioned {
+		viewRefs = nil
+	}
 	threeD := st.View.Mode == "3d"
 	var (
 		cam     perspective.Camera
@@ -273,7 +308,7 @@ func runMap(cmd *cobra.Command, args []string) error {
 		cropped bool
 	)
 	if threeD {
-		if cam, err = cameraFor(st.View, float64(st.Width)/float64(st.Height), framed(c, refs)); err != nil {
+		if cam, err = cameraFor(st.View, float64(st.Width)/float64(st.Height), framed(part, viewRefs)); err != nil {
 			return err
 		}
 		view = cam.MapView(cam.MapBounds(float64(st.Width)/float64(st.Height)), st.Height, 0)
@@ -281,7 +316,7 @@ func runMap(cmd *cobra.Command, args []string) error {
 		// is what makes their shape read in a still picture.
 		st.Map.Terrain = true
 	} else {
-		view, cropped = render.Fit(extent(c, refs), st.Width, st.Height, maxMapZoom)
+		view, cropped = render.Fit(extent(part, viewRefs), st.Width, st.Height, maxMapZoom)
 	}
 	errw := cmd.ErrOrStderr()
 	if cropped {
@@ -335,7 +370,7 @@ func runMap(cmd *cobra.Command, args []string) error {
 	own.Route = look.actInks[0]
 	spacing := markerSpacing(st, set)
 	marks := markerMarks(st)
-	drawing := routemap.Drawing(c, view, own, look.actLooks[0], spacing, marks, scale)
+	drawing := routemap.SectionDrawing(c, sec.From, sec.To, view, own, look.actLooks[0], spacing, marks, scale)
 	// The course's distance markers as drawn, its two ends being the last
 	// markers: one under a pin is left out, and not counted.
 	markersDrawn := len(drawing.Markers) - 2
@@ -345,7 +380,9 @@ func runMap(cmd *cobra.Command, args []string) error {
 	var col *colouring
 	switch {
 	case mapOpts.compare != "":
-		col, err = compareWith(c, name, mapOpts.compare, st.Colouring.Width, set, scale)
+		col, err = compareWith(c, name, mapOpts.compare, st.Colouring.Width, set, scale, sec)
+	case metric != "" && sectioned:
+		col, err = colourBy([]*course.Course{part}, name, colours, scale)
 	case metric != "":
 		col, err = colourBy(activities, name, colours, scale)
 	}
@@ -363,6 +400,9 @@ func runMap(cmd *cobra.Command, args []string) error {
 			drawing.Lines[i].Halo *= 0.5
 		}
 		drawing.Gradients = append(drawing.Gradients, col.gradients...)
+	}
+	if sectioned {
+		drawing.Lines = append(routemap.Context(c, sec.From, sec.To, view, own, look.actLooks[0], scale), drawing.Lines...)
 	}
 	drawing = routemap.WithReferences(drawing, refs, look.refInks, look.refLooks, inks.Halo, scale, view, routemap.FromCourse("", c).Points)
 	// In 3d the lines are draped, so they follow the ground, but the
@@ -447,7 +487,11 @@ func runMap(cmd *cobra.Command, args []string) error {
 	if threeD {
 		camera = cameraLine(cam, st.View, set)
 	}
-	writeMapReport(cmd.OutOrStdout(), out, c, img.Bounds().Size(), camera, res, st.Map.Terrain, markersDrawn, spacing.Every < 0)
+	var section string
+	if sectioned {
+		section = sec.line(c, set)
+	}
+	writeMapReport(cmd.OutOrStdout(), out, c, img.Bounds().Size(), section, camera, res, st.Map.Terrain, markersDrawn, spacing.Every < 0)
 	if col != nil {
 		fmt.Fprintln(cmd.OutOrStdout(), col.report)
 	}
@@ -581,7 +625,11 @@ const compareAround = 30
 
 // compareWith colours c against the run name names. How finely is the
 // drawing's to decide, from the view.
-func compareWith(c *course.Course, courseName, name string, width float64, u units.Set, scale float64) (*colouring, error) {
+//
+// On a map of a section, the colours are the section's: the comparison is of
+// the whole run, as a section is too short a stretch to find the reference
+// by, and the colours stop where the section does.
+func compareWith(c *course.Course, courseName, name string, width float64, u units.Set, scale float64, sec section) (*colouring, error) {
 	refName, ref, err := resolveCourse(name)
 	if err != nil {
 		return nil, fmt.Errorf("--compare %w", err)
@@ -590,13 +638,21 @@ func compareWith(c *course.Course, courseName, name string, width float64, u uni
 	if err != nil {
 		return nil, fmt.Errorf("--compare %s: %w", refName, err)
 	}
+	from, to := c.Points[sec.From].Elapsed, c.Points[sec.To].Elapsed
 	var pts []render.Coord
-	for _, w := range p.Where {
-		pts = append(pts, render.Coord{Lat: w.Lat, Lon: w.Lon})
+	var faster []float64
+	for j, f := range p.Faster(compareAround) {
+		if w := p.Where[j]; w.Elapsed >= from && w.Elapsed <= to {
+			pts = append(pts, render.Coord{Lat: w.Lat, Lon: w.Lon})
+			faster = append(faster, f)
+		}
+	}
+	if len(pts) < 2 {
+		return nil, fmt.Errorf("--compare %s: the run did not follow it in this section", refName)
 	}
 	last := len(p.Run) - 1
 	return &colouring{
-		gradients: []render.Gradient{routemap.Gradient(pts, p.Faster(compareAround), compareRamp.scale, width, scale)},
+		gradients: []render.Gradient{routemap.Gradient(pts, faster, compareRamp.scale, width, scale)},
 		legend:    courseName + " against " + refName,
 		ramp:      compareRamp,
 		report:    fmt.Sprintf("%-10s against %s, %s of it: %s", "compared", refName, distance(float64(last)*p.Step, u), gapText(p.Gap(last))),
@@ -842,10 +898,14 @@ func boundsOf(v render.View) slice.Bounds {
 	return slice.Bounds{West: v.Bounds.West, South: v.Bounds.South, East: v.Bounds.East, North: v.Bounds.North}
 }
 
-// camera is where a 3d map was seen from, as cameraLine says it; empty for
-// a flat one.
-func writeMapReport(w io.Writer, out string, c *course.Course, size image.Point, camera string, res *render.Result, terrainAsked bool, markers int, noneAsked bool) {
+// section is the stretch of the course the map is of, as section.line says
+// it, and camera where a 3d map was seen from, as cameraLine says it; each
+// empty where there is none.
+func writeMapReport(w io.Writer, out string, c *course.Course, size image.Point, section, camera string, res *render.Result, terrainAsked bool, markers int, noneAsked bool) {
 	fmt.Fprintf(w, "%-10s %s, %d by %d\n", "map", out, size.X, size.Y)
+	if section != "" {
+		fmt.Fprintf(w, "%-10s %s\n", "section", section)
+	}
 	if camera != "" {
 		fmt.Fprintf(w, "%-10s %s\n", "view", camera)
 	}
@@ -871,6 +931,8 @@ func writeMapReport(w io.Writer, out string, c *course.Course, size image.Point,
 		fmt.Fprintf(w, "%-10s none: the terrain store holds none of this view, so the ground is not shaded\n", "terrain")
 	}
 	switch {
+	case markers == 1:
+		fmt.Fprintf(w, "%-10s 1 distance marker\n", "markers")
 	case markers > 0:
 		fmt.Fprintf(w, "%-10s %d distance markers\n", "markers", markers)
 	case !measured(c):

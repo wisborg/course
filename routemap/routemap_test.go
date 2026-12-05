@@ -1,6 +1,8 @@
 package routemap
 
 import (
+	"image/color"
+	"strings"
 	"testing"
 	"time"
 
@@ -233,5 +235,83 @@ func TestPinsAndNumberedMarkers(t *testing.T) {
 		if m.Shape != render.ShapeDot {
 			t.Errorf("with no marks asked for, a %d marker", m.Shape)
 		}
+	}
+}
+
+// A section is drawn as part of its course: its distance markers counted
+// from the course's start, as far apart as suits the section's length and
+// none outside it, and a pin only at an end of the course it reaches -- the
+// other still the last two markers, placed with no size and no words.
+func TestASectionIsPartOfItsCourse(t *testing.T) {
+	c := line(2001, 0.0001, time.Second, true) // about 22 km, markers every 3
+	from, to := 900, 1400                      // about 9.9 to 15.3 km
+	part := &course.Course{Timed: true, Points: c.Points[from : to+1]}
+	v := view(part)
+	for _, mk := range []Marks{{}, {Pins: true, Distance: render.ShapeNumberDisc}} {
+		d := SectionDrawing(c, from, to, v, Inks{}, testLook, Spacing{}, mk, 1)
+		n := len(d.Markers)
+		var labels []string
+		for _, m := range d.Markers[:n-2] {
+			labels = append(labels, m.Label+m.Text)
+		}
+		if strings.Join(labels, " ") != "10 11 12 13 14 15" {
+			t.Errorf("%+v: markers %q; want 10 to 15, every kilometre as suits 5 km and counted from the course's start", mk, labels)
+		}
+		for _, end := range d.Markers[n-2:] {
+			if end.Radius != 0 || end.Halo != 0 || end.Label != "" || end.Text != "" {
+				t.Errorf("%+v: an end the section does not reach is drawn: %+v", mk, end)
+			}
+		}
+		if len(d.Lines) != 1 || len(d.Lines[0].Points) < 2 {
+			t.Fatalf("%+v: lines %+v", mk, d.Lines)
+		}
+		first, last := d.Lines[0].Points[0], d.Lines[0].Points[len(d.Lines[0].Points)-1]
+		if first.Lon != c.Points[from].Lon || last.Lon != c.Points[to].Lon {
+			t.Errorf("%+v: the line runs %v to %v; want the section's ends", mk, first, last)
+		}
+	}
+
+	// A section from the start has the start's pin and not the finish's,
+	// and no marker hidden under a pin it does not have.
+	mk := Marks{Pins: true}
+	d := SectionDrawing(c, 0, 1400, view(&course.Course{Points: c.Points[:1401]}), Inks{}, testLook, Spacing{}, mk, 1)
+	n := len(d.Markers)
+	if start, finish := d.Markers[n-1], d.Markers[n-2]; start.Shape != render.ShapeStartPin || start.Radius == 0 || finish.Radius != 0 {
+		t.Errorf("from the start: start %+v, finish %+v", start, finish)
+	}
+	// As far apart as the style asks, and counted from the start still.
+	d = SectionDrawing(c, from, to, v, Inks{}, testLook, Spacing{Every: 2000}, Marks{}, 1)
+	if n := len(d.Markers); n != 5 || d.Markers[0].Label != "10" || d.Markers[2].Label != "14" {
+		t.Errorf("every 2 km: %+v", d.Markers)
+	}
+	// The whole course is the drawing it always was.
+	whole, all := SectionDrawing(c, 0, len(c.Points)-1, view(c), Inks{}, testLook, Spacing{}, mk, 1), Drawing(c, view(c), Inks{}, testLook, Spacing{}, mk, 1)
+	if len(whole.Markers) != len(all.Markers) || whole.Markers[len(whole.Markers)-2].Radius == 0 {
+		t.Errorf("the whole course as a section: %d markers, %d drawn whole", len(whole.Markers), len(all.Markers))
+	}
+}
+
+// The context is the course either side of the section, thin, grey and
+// without a halo; a section that starts at the start has context after it
+// only.
+func TestContextIsTheRestOfTheCourse(t *testing.T) {
+	c := line(2001, 0.0001, time.Second, true)
+	inks := Inks{Route: color.RGBA{R: 200, A: 255}, Gap: color.RGBA{R: 100, G: 100, B: 100, A: 255}, Halo: color.RGBA{R: 255, G: 255, B: 255, A: 255}}
+	part := &course.Course{Points: c.Points[900:1401]}
+	lines := Context(c, 900, 1400, view(part), inks, testLook, 1)
+	if len(lines) != 2 {
+		t.Fatalf("%d lines of context; want the course before the section and after it", len(lines))
+	}
+	before, after := lines[0].Points, lines[1].Points
+	if before[0].Lon != c.Points[0].Lon || before[len(before)-1].Lon != c.Points[900].Lon || after[0].Lon != c.Points[1400].Lon || after[len(after)-1].Lon != c.Points[2000].Lon {
+		t.Errorf("the context runs %v-%v and %v-%v", before[0], before[len(before)-1], after[0], after[len(after)-1])
+	}
+	for _, l := range lines {
+		if l.Ink != Translucent(inks.Gap, testLook.Opacity) || l.Width != testLook.Width/2 || l.Halo != 0 {
+			t.Errorf("context drawn %+v; want the gap's ink, half as wide, no halo", l)
+		}
+	}
+	if got := Context(c, 0, 1400, view(part), inks, testLook, 1); len(got) != 1 {
+		t.Errorf("from the start, %d lines of context; want the rest after it", len(got))
 	}
 }

@@ -67,6 +67,23 @@ const (
 // always dashed and in the gap's ink, so it is never taken for where the
 // course went.
 func Drawing(c *course.Course, v render.View, inks Inks, look Look, sp Spacing, mk Marks, scale float64) render.Drawing {
+	return SectionDrawing(c, 0, len(c.Points)-1, v, inks, look, sp, mk, scale)
+}
+
+// SectionDrawing is Drawing of the course's points from to to alone -- the
+// stretch a detailed map is of -- drawn as part of the whole course rather
+// than as a course of its own: its distance markers are counted from the
+// course's start, and only an end of the course the section reaches has its
+// pin. Unless sp says how far apart, the markers are as far apart as suits
+// the section's length, as they would be on a map of a course that long: a
+// map of two kilometres of a marathon has a marker each kilometre, at 13 and
+// 14, where the marathon's map has one every four. The section's own ends
+// are where the line stops; Context draws the rest of the course beside it.
+//
+// The start and the finish are still the drawing's last two markers, an
+// end the section does not reach placed with no size and no label, so a
+// caller can count on that.
+func SectionDrawing(c *course.Course, from, to int, v render.View, inks Inks, look Look, sp Spacing, mk Marks, scale float64) render.Drawing {
 	if scale <= 0 {
 		scale = 1
 	}
@@ -75,7 +92,11 @@ func Drawing(c *course.Course, v render.View, inks Inks, look Look, sp Spacing, 
 	if len(c.Points) == 0 {
 		return d
 	}
-	for _, run := range runs(c, v) {
+	from, to = max(from, 0), min(to, len(c.Points)-1)
+	if to < from {
+		return d
+	}
+	for _, run := range runs(c.Points[from:to+1], gapThreshold(c), v) {
 		if run.gap {
 			l := look.line(run.points, inks.Gap, inks.Halo, scale)
 			l.Dash = []float32{float32(3 * l.Width), float32(2 * l.Width)}
@@ -86,20 +107,37 @@ func Drawing(c *course.Course, v render.View, inks Inks, look Look, sp Spacing, 
 	}
 
 	first, last := c.Points[0], c.Points[len(c.Points)-1]
+	hasStart, hasFinish := from == 0, to == len(c.Points)-1
 	ends := []render.Coord{{Lat: first.Lat, Lon: first.Lon}, {Lat: last.Lat, Lon: last.Lon}}
+	under := func(at render.Coord, end int, drawn bool) bool {
+		return drawn && pixelDistance(v, at, ends[end]) < 1.5*endPin*dot
+	}
+	lo, hi := c.Points[from].Distance-first.Distance, c.Points[to].Distance-first.Distance
+	if sp.Every == 0 {
+		unit := sp.Unit
+		if !(unit > 0) {
+			unit = 1000
+		}
+		if sp.Every = MarkerInterval((hi-lo)/unit*1000) / 1000 * unit; sp.Every == 0 {
+			sp.Every = -1 // too short for one
+		}
+	}
 	for _, m := range DistanceMarkersEvery(c, sp) {
+		if m.Along < lo || m.Along > hi {
+			continue
+		}
 		// A pin is far bigger than a dot, and a distance marker a few
 		// hundred metres from an end -- the last kilometre before a finish
 		// three hundred metres on -- was drawn under it, its number hidden
 		// by the pin's head. It is left out: the pin marks that place.
-		if mk.Pins && (pixelDistance(v, m.At, ends[0]) < 1.5*endPin*dot || pixelDistance(v, m.At, ends[1]) < 1.5*endPin*dot) {
+		if mk.Pins && (under(m.At, 0, hasStart) || under(m.At, 1, hasFinish)) {
 			continue
 		}
 		d.Markers = append(d.Markers, distanceMarker(m, mk, inks, small, halo, dot))
 	}
-	start := render.Marker{At: render.Coord{Lat: first.Lat, Lon: first.Lon}, Ink: inks.Start, Radius: dot, Halo: halo, HaloInk: inks.Halo, Label: "Start"}
-	finish := render.Marker{At: render.Coord{Lat: last.Lat, Lon: last.Lon}, Ink: inks.Finish, Radius: dot, Halo: halo, HaloInk: inks.Halo, Label: "Finish"}
-	together := pixelDistance(v, start.At, finish.At) < 3*dot
+	start := render.Marker{At: ends[0], Ink: inks.Start, Radius: dot, Halo: halo, HaloInk: inks.Halo, Label: "Start"}
+	finish := render.Marker{At: ends[1], Ink: inks.Finish, Radius: dot, Halo: halo, HaloInk: inks.Halo, Label: "Finish"}
+	together := hasStart && hasFinish && pixelDistance(v, start.At, finish.At) < 3*dot
 	if mk.Pins {
 		// The pin says which end it is, so the words go. A loop's two
 		// pins, one over the other, would hide one end; it gets one pin
@@ -113,18 +151,62 @@ func Drawing(c *course.Course, v render.View, inks Inks, look Look, sp Spacing, 
 		if together {
 			start.Shape, finish.Radius = render.ShapeStartFinishPin, 0
 		}
-		d.Markers = append(d.Markers, finish, start)
-		return d
-	}
-	// A loop ends where it started, and two labels on one dot are one label
-	// written over the other.
-	// The finish dot goes down first and without a label, so the start's
-	// dot is on top and carries both.
-	if together {
+	} else if together {
+		// A loop ends where it started, and two labels on one dot are
+		// one label written over the other. The finish dot goes down
+		// first and without a label, so the start's dot is on top and
+		// carries both.
 		finish.Label, start.Label = "", "Start and finish"
+	}
+	// An end the section does not reach is not on its map: a pin there
+	// would say the course started or finished where the section only
+	// joins the rest of it.
+	if !hasStart {
+		start = unseen(start)
+	}
+	if !hasFinish {
+		finish = unseen(finish)
 	}
 	d.Markers = append(d.Markers, finish, start)
 	return d
+}
+
+// unseen is m placed and not drawn: no size, no halo, no words.
+func unseen(m render.Marker) render.Marker {
+	m.Radius, m.Halo, m.Label, m.Text = 0, 0, "", ""
+	return m
+}
+
+// Context is the course outside its points from to to, for a map of that
+// section: thin and in the gap's ink, as translucent as look and without a
+// halo, so where the course comes back through the section's map -- or
+// leaves it and joins it -- is seen without being taken for the section.
+// Its lines go under the section's.
+func Context(c *course.Course, from, to int, v render.View, inks Inks, look Look, scale float64) []render.Line {
+	if scale <= 0 {
+		scale = 1
+	}
+	if len(c.Points) == 0 {
+		return nil
+	}
+	from, to = max(from, 0), min(to, len(c.Points)-1)
+	thin := look
+	thin.Width, thin.Halo = look.Width*0.5, 0
+	gapAfter := gapThreshold(c)
+	var out []render.Line
+	for _, piece := range [][]course.Point{c.Points[:from+1], c.Points[to:]} {
+		if len(piece) < 2 {
+			continue
+		}
+		for _, run := range runs(piece, gapAfter, v) {
+			l := thin.line(run.points, inks.Gap, inks.Halo, scale)
+			if run.gap {
+				l.Dash = []float32{float32(3 * l.Width), float32(2 * l.Width)}
+			}
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // distanceMarker is the marker drawn for m, as mk says: a dot with the
@@ -151,8 +233,9 @@ type run struct {
 // are the same pixel, and a line through them is the same line.
 const minPixel = 1.0
 
-// runs are the course's line in stretches: a recording is broken where it has
-// a gap, and the gap is its own stretch, dashed.
+// runs are a course's points as its line in stretches: a recording is broken
+// where it has a gap, and the gap is its own stretch, dashed. gapAfter is the
+// whole course's gapThreshold, so a section is broken where its course is.
 //
 // A gap is two fixes further apart in time than the recording's own rhythm
 // -- five times its usual interval, and at least a minute -- and in space
@@ -161,8 +244,7 @@ const minPixel = 1.0
 // fixes is not where the course went, only that it got from one to the
 // other, and drawing it solid would say more than the file does. A plan has
 // no clock and no gaps.
-func runs(c *course.Course, v render.View) []run {
-	gapAfter := gapThreshold(c)
+func runs(points []course.Point, gapAfter time.Duration, v render.View) []run {
 	var out []run
 	cur := run{}
 	var lastPx [2]float64
@@ -171,11 +253,11 @@ func runs(c *course.Course, v render.View) []run {
 			out = append(out, cur)
 		}
 	}
-	for i, p := range c.Points {
+	for i, p := range points {
 		at := render.Coord{Lat: p.Lat, Lon: p.Lon}
 		px := pixel(v, at)
 		if i > 0 && gapAfter > 0 {
-			prev := c.Points[i-1]
+			prev := points[i-1]
 			if p.Elapsed-prev.Elapsed > gapAfter && course.Metres(prev.Lat, prev.Lon, p.Lat, p.Lon) > 300 {
 				prevAt := render.Coord{Lat: prev.Lat, Lon: prev.Lon}
 				if n := len(cur.points); n == 0 || cur.points[n-1] != prevAt {
@@ -188,7 +270,7 @@ func runs(c *course.Course, v render.View) []run {
 				continue
 			}
 		}
-		last := i == len(c.Points)-1
+		last := i == len(points)-1
 		if len(cur.points) == 0 || last || math.Hypot(px[0]-lastPx[0], px[1]-lastPx[1]) >= minPixel {
 			cur.points = append(cur.points, at)
 			lastPx = px
@@ -224,10 +306,12 @@ func pixelDistance(v render.View, a, b render.Coord) float64 {
 	return math.Hypot(pa[0]-pb[0], pa[1]-pb[1])
 }
 
-// Marker is a distance marker: where it goes and what it says.
+// Marker is a distance marker: where it goes, what it says, and how far
+// from the course's start it is, in metres.
 type Marker struct {
 	At    render.Coord
 	Label string
+	Along float64
 }
 
 // MarkerInterval is how far apart distance markers go on a course of total
@@ -311,6 +395,7 @@ func DistanceMarkersEvery(c *course.Course, sp Spacing) []Marker {
 			out = append(out, Marker{
 				At:    render.Coord{Lat: a.Lat + f*(b.Lat-a.Lat), Lon: a.Lon + f*(b.Lon-a.Lon)},
 				Label: markerLabel((next - first.Distance) / unit),
+				Along: next - first.Distance,
 			})
 			next += every
 		}
