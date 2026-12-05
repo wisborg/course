@@ -25,6 +25,9 @@ type bound struct {
 	// at is the moment, for a timestamp.
 	at   time.Time
 	kind boundKind
+	// fromEnd is a distance or a time counted back from the course's
+	// finish, written with a leading minus: -5km is the last five.
+	fromEnd bool
 }
 
 type boundKind int
@@ -62,16 +65,22 @@ var errNotABound = errors.New("neither a distance nor a time")
 // parseBound reads a --start or --end. A bare number is refused, not read:
 // on a map it is as likely kilometres as seconds, and read the wrong way it
 // is a map of somewhere else, drawn without complaint.
+//
+// A leading minus counts a distance or a time back from the finish, as
+// Python's slices and ffmpeg's -sseof count from the end: --start -5km is
+// the last five kilometres, whatever the course's length. A moment is on
+// the clock, and has no other way to count.
 func parseBound(flag, s string) (bound, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return bound{}, nil
 	}
-	b := bound{text: s}
 	if _, err := strconv.ParseFloat(s, 64); err == nil {
-		return bound{}, fmt.Errorf("--%s %s: say which it is, %skm or %smi for a distance, %sm or %ss for a time into the course", flag, s, s, s, s, s)
+		return bound{}, fmt.Errorf("--%s %s: say which it is, %skm or %smi for a distance, %sm or %ss for a time", flag, s, s, s, s, s)
 	}
-	if m := boundDistance.FindStringSubmatch(s); m != nil {
+	body, fromEnd := strings.CutPrefix(s, "-")
+	b := bound{text: s, fromEnd: fromEnd}
+	if m := boundDistance.FindStringSubmatch(body); m != nil {
 		v, _ := strconv.ParseFloat(m[1], 64)
 		var unit units.Unit
 		switch strings.ToLower(m[2]) {
@@ -85,7 +94,7 @@ func parseBound(flag, s string) (bound, error) {
 		b.kind, b.metres = byDistance, unit.ToSI(v)
 		return b, nil
 	}
-	if m := boundClockDuration.FindStringSubmatch(s); m != nil {
+	if m := boundClockDuration.FindStringSubmatch(body); m != nil {
 		d, err := clockBound(m)
 		if err != nil {
 			return bound{}, fmt.Errorf("--%s %s: %w", flag, s, err)
@@ -93,7 +102,7 @@ func parseBound(flag, s string) (bound, error) {
 		b.kind, b.elapsed = byElapsed, d
 		return b, nil
 	}
-	if m := boundDuration.FindStringSubmatch(s); m != nil {
+	if m := boundDuration.FindStringSubmatch(body); m != nil {
 		var secs float64
 		given := false
 		for i, mult := range []float64{3600, 60, 1} {
@@ -110,12 +119,15 @@ func parseBound(flag, s string) (bound, error) {
 		}
 	}
 	for _, layout := range boundTimestamps {
-		if t, err := time.Parse(layout, s); err == nil {
+		if t, err := time.Parse(layout, body); err == nil {
+			if fromEnd {
+				return bound{}, fmt.Errorf("--%s %s: a moment is not counted from the finish; leave out the minus", flag, s)
+			}
 			b.kind, b.at = byClock, t
 			return b, nil
 		}
 	}
-	return bound{}, fmt.Errorf("--%s %s is %w: give a distance (12km, 7.5mi, 3nm), a time into the course (45m, 1h23m45s, 1:30, 1:23:45) or a moment with its zone (2026-08-01T09:03:12+01:00 or ...Z)", flag, s, errNotABound)
+	return bound{}, fmt.Errorf("--%s %s is %w: give a distance (12km, 7.5mi, 3nm), a time into the course (45m, 1h23m45s, 1:30, 1:23:45), either with a minus to count back from the finish (-5km, -10m), or a moment with its zone (2026-08-01T09:03:12+01:00 or ...Z)", flag, s, errNotABound)
 }
 
 // clockBound is a boundClockDuration's time. Only the leading part may be 60
@@ -164,7 +176,8 @@ func sectionFlags(c *course.Course) (section, bool, error) {
 }
 
 // sectionOf is the stretch of c from start to end: from the first point at
-// or past start to the last at or before end. Either may be no bound, and
+// or past start to the last at or before end, either counted back from the
+// finish where it says so. Either may be no bound, and
 // the two need not be given the same way -- from 12km to 1h30m is a section.
 // An end past the finish is the finish, and a moment before the start the
 // start; a start past the finish, or an end before the start, has nothing
@@ -179,14 +192,21 @@ func sectionOf(c *course.Course, start, end bound) (section, error) {
 			if along == nil {
 				along = c.Along()
 			}
-			return func(i int) float64 { return along[i] }, b.metres, nil
+			v := b.metres
+			if b.fromEnd {
+				v = along[n-1] - v
+			}
+			return func(i int) float64 { return along[i] }, v, nil
 		case byElapsed, byClock:
 			if !c.Timed {
 				return nil, 0, fmt.Errorf("%s is a time, and the course has no times; give a distance, such as 12km", b.text)
 			}
 			at := b.elapsed
-			if b.kind == byClock {
+			switch {
+			case b.kind == byClock:
 				at = b.at.Sub(c.Start)
+			case b.fromEnd:
+				at = c.Points[n-1].Elapsed - at
 			}
 			return func(i int) float64 { return float64(c.Points[i].Elapsed) }, float64(at), nil
 		}
@@ -263,15 +283,19 @@ func (s section) line(c *course.Course, u units.Set) string {
 
 // sectionName is what a section's map is called by default: the course's
 // name and the bounds as given, so maps of two sections of one course, and
-// of the whole of it, do not overwrite each other.
+// of the whole of it, do not overwrite each other. A bound counted from the
+// finish is written "last5km" rather than "-5km", which would put two
+// hyphens together in the name.
 func sectionName(name string, start, end bound) string {
 	clean := strings.NewReplacer(":", ".", "/", "-", " ", "")
-	from, to := "start", "finish"
-	if start.kind != noBound {
-		from = clean.Replace(start.text)
+	written := func(b bound, none string) string {
+		switch {
+		case b.kind == noBound:
+			return none
+		case b.fromEnd:
+			return "last" + clean.Replace(strings.TrimPrefix(b.text, "-"))
+		}
+		return clean.Replace(b.text)
 	}
-	if end.kind != noBound {
-		to = clean.Replace(end.text)
-	}
-	return name + "-" + from + "-" + to
+	return name + "-" + written(start, "start") + "-" + written(end, "finish")
 }

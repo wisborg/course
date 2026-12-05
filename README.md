@@ -346,6 +346,7 @@ greener woods and darker lines suit it best.
 ```
 ./course map --start 12km --end 15km marathon.fit         # -> marathon-12km-15km.png
 ./course map --start 1h05m --end 1:20:00 marathon.fit
+./course map --start -5km marathon.fit                    # the last 5 km -> marathon-last5km-finish.png
 ./course map --start 2026-04-20T10:41:00-04:00 --colour pace marathon.fit
 ```
 
@@ -356,9 +357,12 @@ stretch run again later, is seen without being taken for the section. Each is a 
 the course (`12km`, `7.5mi`, `3nm`), a time into it (`45m`, `1h23m45s`, `1:30`, `1:23:45`, the
 rightmost part always seconds) or a moment with its zone (`2026-04-20T10:41:00-04:00`, `...Z`),
 as videofx's `--start` and `--end` take them -- only metres are not, as `m` is minutes there --
-and the two need not be given the same way. A bare number is refused, being as likely
-kilometres as seconds. Either may be left out, for the course's own start or finish; an end
-past the finish is the finish. The section is from the first point at or past `--start` to the
+and the two need not be given the same way. A distance or a time with a minus counts back from
+the finish: `--start -5km` is the last five kilometres, whatever the course's length, and
+`--start -15m --end -2m` the quarter of an hour before the last two minutes. A moment takes no
+minus, being on the clock already. A bare number is refused, being as likely kilometres as
+seconds. Either may be left out, for the course's own start or finish; an end
+past the finish is the finish, and a start back past the start is the start. The section is from the first point at or past `--start` to the
 last at or before `--end`, and the report says where that is.
 
 A section's distance markers are counted from the course's start, and as far apart as suit the

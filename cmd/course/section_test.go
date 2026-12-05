@@ -39,8 +39,15 @@ func TestParseBound(t *testing.T) {
 			t.Errorf("%q: %v", tc.in, err)
 			continue
 		}
-		if b.kind != tc.kind || b.metres != tc.metres || b.elapsed != tc.elapsed || !b.at.Equal(tc.at) {
+		if b.kind != tc.kind || b.metres != tc.metres || b.elapsed != tc.elapsed || !b.at.Equal(tc.at) || b.fromEnd {
 			t.Errorf("%q is %+v", tc.in, b)
+		}
+		// With a minus, the same counted back from the finish.
+		if tc.kind == byDistance || tc.kind == byElapsed {
+			back, err := parseBound("start", "-"+tc.in)
+			if err != nil || !back.fromEnd || back.kind != tc.kind || back.metres != tc.metres || back.elapsed != tc.elapsed {
+				t.Errorf("-%s is %+v, %v", tc.in, back, err)
+			}
 		}
 	}
 }
@@ -57,6 +64,17 @@ func TestParseBoundRefuses(t *testing.T) {
 		if _, err := parseBound("end", in); !errors.Is(err, errNotABound) {
 			t.Errorf("%q: %v", in, err)
 		}
+	}
+	for _, in := range []string{"-", "--5km", "- 5km"} {
+		if _, err := parseBound("end", in); !errors.Is(err, errNotABound) {
+			t.Errorf("%q: %v", in, err)
+		}
+	}
+	if _, err := parseBound("start", "-5"); err == nil || !strings.Contains(err.Error(), "-5km") {
+		t.Errorf("a bare number back from the finish: %v", err)
+	}
+	if _, err := parseBound("start", "-2026-08-01T09:03:12Z"); err == nil || !strings.Contains(err.Error(), "not counted from the finish") {
+		t.Errorf("a moment back from the finish: %v", err)
 	}
 	if _, err := parseBound("end", "1:75"); err == nil || !strings.Contains(err.Error(), "under 60") {
 		t.Errorf("1:75: %v", err)
@@ -97,6 +115,11 @@ func TestSectionOf(t *testing.T) {
 		{"", "1km", 0, 10},           // from the start
 		{"4km", "", 40, 50},          // to the finish
 		{"4km", "9km", 40, 50},       // an end past the finish is the finish
+		{"-1km", "", 40, 50},         // the last kilometre
+		{"-10m", "", 40, 50},         // the last ten minutes
+		{"-2km", "-1km", 30, 40},     // the kilometre before it
+		{"1km", "-0:30", 10, 49},     // to half a minute before the finish
+		{"-9km", "1km", 0, 10},       // back past the start is the start
 	} {
 		s, err := sectionOf(c, b(tc.start), b(tc.end))
 		if err != nil {
@@ -120,6 +143,8 @@ func TestSectionOf(t *testing.T) {
 		{"", "2026-04-02T05:00:00Z", "before the course's start"},
 		{"3km", "2km", "nothing from --start 3km to --end 2km"},
 		{"1.01km", "1.09km", "nothing from"},
+		{"-0km", "", "past the course's finish"},
+		{"", "-9km", "before the course's start"},
 	} {
 		if _, err := sectionOf(c, b(tc.start), b(tc.end)); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s to %s: %v; want %q", tc.start, tc.end, err, tc.want)
@@ -144,6 +169,8 @@ func TestSectionName(t *testing.T) {
 		{"12km", "15km", "run-12km-15km"},
 		{"1:30:00", "", "run-1.30.00-finish"},
 		{"", "2026-08-01T09:03:12+01:00", "run-start-2026-08-01T09.03.12+01.00"},
+		{"-5km", "", "run-last5km-finish"},
+		{"10km", "-1:30", "run-10km-last1.30"},
 	} {
 		if got := sectionName("run", b(tc.start), b(tc.end)); got != tc.want {
 			t.Errorf("%s to %s is %q; want %q", tc.start, tc.end, got, tc.want)

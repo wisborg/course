@@ -522,6 +522,15 @@ func TestMapSection(t *testing.T) {
 		t.Errorf("the section was written as the whole course's map: %v", err)
 	}
 
+	// Counted back from the finish, given as the next word: the flag
+	// parser takes "-1km" as --start's value, not as a flag of its own.
+	if out, err := run("--start", "-1km", gpx); err != nil || !strings.Contains(out, "km of 2.61 km") {
+		t.Errorf("the last kilometre: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "run-last1km-finish.png")); err != nil {
+		t.Errorf("the last kilometre's picture: %v", err)
+	}
+
 	later := filepath.Join(dir, "later.gpx")
 	b, err := os.ReadFile(gpx)
 	if err != nil {
