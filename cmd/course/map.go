@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"time"
 
@@ -93,8 +94,9 @@ view is offered before it is fetched, which tells Mapterhorn's host the area.
 
 --3d draws the map in perspective instead, from a camera in the sky looking
 over the course, the ground shaped by its heights: the course, its markers and
-references lie on the ground and follow it over hills. It needs the terrain,
-and offers it as --terrain does. The camera takes in the whole course; --heading
+references lie on the ground and follow it over hills. A flight is drawn in
+the air instead, at its altitude and never below the ground, with its shadow
+on the ground under it. It needs the terrain, and offers it as --terrain does. The camera takes in the whole course; --heading
 says which way it looks, and the view settings of a style its pitch, lens and
 how much the hills are exaggerated.
 
@@ -309,8 +311,21 @@ func runMap(cmd *cobra.Command, args []string) error {
 		view    render.View
 		cropped bool
 	)
+	// A flight is drawn in 3d at its height; see aloft.go. Its altitudes as
+	// recorded frame the camera: the ground under them is read with the
+	// terrain, which is fetched for the view the camera sees.
+	var recorded []float64
 	if threeD {
-		if cam, err = cameraFor(st.View, float64(st.Width)/float64(st.Height), framed(part, viewRefs)); err != nil {
+		recorded = aloftHeights(c, groundOf(nil))
+	}
+	if threeD {
+		aspect := float64(st.Width) / float64(st.Height)
+		if recorded != nil {
+			cam, err = cameraAloft(st.View, aspect, framed(part, viewRefs), framed(part, nil), recorded[sec.From:sec.To+1])
+		} else {
+			cam, err = cameraFor(st.View, aspect, framed(part, viewRefs))
+		}
+		if err != nil {
 			return err
 		}
 		view = cam.MapView(cam.MapBounds(float64(st.Width)/float64(st.Height)), st.Height, 0)
@@ -343,6 +358,14 @@ func runMap(cmd *cobra.Command, args []string) error {
 	ts, err := terrainFor(cmd, st, root, view)
 	if err != nil {
 		return err
+	}
+	var air *aloft
+	if recorded != nil {
+		var ground render.HeightSource
+		if ts != nil {
+			ground = ts.Heights()
+		}
+		air = newAloft(c, aloftHeights(c, groundOf(ground)))
 	}
 	if st.Map.Terrain && !st.Map.Contours {
 		// Not drawn rather than drawn in no colour: the palette still has
@@ -406,6 +429,15 @@ func runMap(cmd *cobra.Command, args []string) error {
 	if sectioned {
 		drawing.Lines = append(routemap.Context(c, sec.From, sec.To, view, own, look.actLooks[0], scale), drawing.Lines...)
 	}
+	// A flight's line and colours are drawn in the air, over the picture,
+	// and its shadow on the ground under them: in a picture looking down at
+	// the ground, something high over a place and something on the ground
+	// beyond it are at the same point, and the shadow says which.
+	var aerial render.Drawing
+	if air != nil {
+		aerial = render.Drawing{Lines: drawing.Lines, Gradients: drawing.Gradients}
+		drawing.Lines, drawing.Gradients = routemap.Faint(c, sec.From, sec.To, view, own, look.actLooks[0], scale), nil
+	}
 	drawing = routemap.WithReferences(drawing, refs, look.refInks, look.refLooks, inks.Halo, scale, view, routemap.FromCourse("", c).Points)
 	// In 3d the lines are draped, so they follow the ground, but the
 	// markers stand upright on the picture: lying on the ground, a label in
@@ -433,7 +465,12 @@ func runMap(cmd *cobra.Command, args []string) error {
 		if res != nil {
 			pic.DrawPlaceNames(res.PointLabels, palette)
 		}
-		pic.DrawMarkers(drawing.Markers, face)
+		if air != nil {
+			drawAloft(pic, aerial, air)
+			render.DrawMarkers(pic.Image, drawing.Markers, air.locate(pic), face)
+		} else {
+			pic.DrawMarkers(drawing.Markers, face)
+		}
 		img = pic.Image
 	}
 	// A legend is drawn when there is more than the course to tell apart,
@@ -472,7 +509,12 @@ func runMap(cmd *cobra.Command, args []string) error {
 			// where the course and references are seen.
 			bare := image.NewRGBA(img.Bounds())
 			if pic != nil {
-				seenOn(bare, pic, framed(c, refs), max(2, int(4*scale)))
+				locate := pic.Locate
+				if air != nil {
+					locate = air.locate(pic)
+				}
+				seenOn(bare, locate, framed(c, nil), max(2, int(4*scale)))
+				seenOn(bare, pic.Locate, framed(&course.Course{}, refs), max(2, int(4*scale)))
 			} else if err := render.Draw(bare, view, drawing, face); err != nil {
 				return err
 			}
@@ -488,6 +530,9 @@ func runMap(cmd *cobra.Command, args []string) error {
 	var camera string
 	if threeD {
 		camera = cameraLine(cam, st.View, set)
+		if air != nil {
+			camera += fmt.Sprintf("; the flight at its height, up to %s, its shadow on the ground", short(slices.Max(air.hs[sec.From:sec.To+1]), set))
+		}
 	}
 	var section string
 	if sectioned {

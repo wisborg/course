@@ -40,24 +40,32 @@ func framed(c *course.Course, refs []routemap.Reference) []render.Coord {
 // perspective.Camera.BestHeading, the rule fitdash's 3d route uses too, so
 // the same course is seen the same way by both.
 func cameraFor(v mapstyle.View, aspect float64, pts []render.Coord) (perspective.Camera, error) {
+	return cameraRoom(v, aspect, pts, 0)
+}
+
+// cameraRoom is cameraFor keeping top of the picture's height clear above
+// pts, as perspective's FrameRoom does: room for something higher than the
+// ground they are on.
+func cameraRoom(v mapstyle.View, aspect float64, pts []render.Coord, top float64) (perspective.Camera, error) {
 	base := perspective.Camera{Pitch: v.Pitch, FOV: v.FOV}
 	if v.Heading == "auto" {
-		return base.BestHeading(pts, aspect)
+		return base.BestHeadingRoom(pts, aspect, top)
 	}
 	h, err := strconv.ParseFloat(v.Heading, 64)
 	if err != nil {
 		return base, fmt.Errorf("view.heading: %w", err) // checked by the style
 	}
 	base.Heading = math.Mod(math.Mod(h, 360)+360, 360)
-	return base.Frame(pts, aspect)
+	return base.FrameRoom(pts, aspect, top)
 }
 
-// seenOn marks on overlay where pts are seen in the picture, a square r
-// pixels either side of each: what a legend placed over them would hide.
-func seenOn(overlay *image.RGBA, pic *perspective.Picture, pts []render.Coord, r int) {
+// seenOn marks on overlay where pts are seen in the picture, as locate
+// places them, a square r pixels either side of each: what a legend placed
+// over them would hide.
+func seenOn(overlay *image.RGBA, locate func(render.Coord) (x, y float64, seen bool), pts []render.Coord, r int) {
 	ink := color.RGBA{A: 0xff}
 	for _, p := range pts {
-		x, y, ok := pic.Locate(p)
+		x, y, ok := locate(p)
 		if !ok {
 			continue
 		}

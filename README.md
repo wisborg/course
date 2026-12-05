@@ -343,6 +343,17 @@ long course corner to corner. `view.pitch` (35° below the horizontal), `view.fo
 `view.exaggeration` (1, true to life) are the rest of the camera. The `outdoors` palette's
 greener woods and darker lines suit it best.
 
+A flight -- a course with one in it, as the [flight block](#flights) finds it, with altitudes --
+is drawn in the air instead: the course and its colouring at the altitude recorded, from stand
+to stand, with its shadow thin and grey on the ground under it, so that a line high over a
+place is not taken for one on the ground beyond it. A stretch behind a hill is drawn faintly,
+and the camera keeps room above the course for its height. The altitude is never drawn below
+the ground: a flight tracker reports an aircraft on the ground at 0 wherever the airport is,
+and a barometer reads a little low on the way down. Hills drawn higher by `view.exaggeration`
+lift the flight with them. Anything else stays on the ground, a hike's GPS altitude being too
+far off either way to draw it at: the line would float over the path in places and sink under
+it in others. The report says how high the flight is drawn.
+
 ```
 ./course map --start 12km --end 15km marathon.fit         # -> marathon-12km-15km.png
 ./course map --start 1h05m --end 1:20:00 marathon.fit

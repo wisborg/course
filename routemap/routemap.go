@@ -178,33 +178,37 @@ func unseen(m render.Marker) render.Marker {
 }
 
 // Context is the course outside its points from to to, for a map of that
-// section: thin and in the gap's ink, as translucent as look and without a
-// halo, so where the course comes back through the section's map -- or
-// leaves it and joins it -- is seen without being taken for the section.
-// Its lines go under the section's.
+// section: Faint, so where the course comes back through the section's map
+// -- or leaves it and joins it -- is seen without being taken for the
+// section. Its lines go under the section's.
 func Context(c *course.Course, from, to int, v render.View, inks Inks, look Look, scale float64) []render.Line {
-	if scale <= 0 {
-		scale = 1
-	}
 	if len(c.Points) == 0 {
 		return nil
 	}
 	from, to = max(from, 0), min(to, len(c.Points)-1)
+	return append(Faint(c, 0, from, v, inks, look, scale), Faint(c, to, len(c.Points)-1, v, inks, look, scale)...)
+}
+
+// Faint is the course's points from to to drawn thin and in the gap's ink,
+// as translucent as look and without a halo: the rest of a course round a
+// section, or the shadow on the ground of a flight drawn in the air.
+func Faint(c *course.Course, from, to int, v render.View, inks Inks, look Look, scale float64) []render.Line {
+	if scale <= 0 {
+		scale = 1
+	}
+	from, to = max(from, 0), min(to, len(c.Points)-1)
+	if to-from < 1 {
+		return nil
+	}
 	thin := look
 	thin.Width, thin.Halo = look.Width*0.5, 0
-	gapAfter := gapThreshold(c)
 	var out []render.Line
-	for _, piece := range [][]course.Point{c.Points[:from+1], c.Points[to:]} {
-		if len(piece) < 2 {
-			continue
+	for _, run := range runs(c.Points[from:to+1], gapThreshold(c), v) {
+		l := thin.line(run.points, inks.Gap, inks.Halo, scale)
+		if run.gap {
+			l.Dash = []float32{float32(3 * l.Width), float32(2 * l.Width)}
 		}
-		for _, run := range runs(piece, gapAfter, v) {
-			l := thin.line(run.points, inks.Gap, inks.Halo, scale)
-			if run.gap {
-				l.Dash = []float32{float32(3 * l.Width), float32(2 * l.Width)}
-			}
-			out = append(out, l)
-		}
+		out = append(out, l)
 	}
 	return out
 }
