@@ -141,6 +141,27 @@ A flight is written in nautical miles, feet and knots, as fitdash writes one, un
 or `--unit` say otherwise. `--format json` and `yaml` give each flight under `flights`, in metres
 and seconds, with each time's position.
 
+### Trimming a file
+
+```
+./course trim --start 2024-10-12T07:18:33Z LX2804.kml    # -> LX2804-2024-10-12T07.18.33Z-finish.kml
+./course trim --end -5m --out walk.gpx walk-and-drive.gpx
+```
+
+A flight tracker sometimes adds to a flight what the aircraft's transponder sent hours before
+-- a night of it being towed round a hangar -- and the flight then reads as having left the
+stand then, its block time nine hours long; merged with the flight before it, the two overlap.
+`trim` writes a copy of the file with only the records from `--start` to `--end` in it, and
+every other byte as it was. They take what `map`'s do (see [The map](#the-map)), resolved on the
+course to the first report at or past `--start` and the last at or before `--end`, and every
+record of the file between those two moments is kept. The copy goes to `--out`, or is named for
+the stretch kept, in the current directory, and never over the file trimmed.
+
+A Flightradar24 KML is trimmed -- its reports, and the trail drawn between each two of them --
+and a GPX, its track points. A FIT file is binary, and a TCX's laps carry totals its records
+would no longer add up to, so neither is; `map --start` and `--end` draw a stretch of any of
+them.
+
 ## Strava
 
 course reads your own activities on Strava as it reads a file, through your own Strava API
