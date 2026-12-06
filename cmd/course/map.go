@@ -299,6 +299,21 @@ func runMap(cmd *cobra.Command, args []string) error {
 	}
 	refs = append(refs, gcs...)
 
+	// A flat map of a course across the antimeridian is drawn turned about
+	// the poles, the course in the middle; see seam.go. Compared with
+	// another run, the two are matched at their own longitudes, and in 3d
+	// the camera looks at the ground's.
+	var shift float64
+	if st.View.Mode != "3d" && mapOpts.compare == "" {
+		if shift = seamShift(append([]*course.Course{part}, activities...), refs); shift != 0 {
+			c, part = shiftCourse(c, shift), shiftCourse(part, shift)
+			for i := range activities {
+				activities[i] = shiftCourse(activities[i], shift)
+			}
+			refs = shiftRefs(refs, shift)
+		}
+	}
+
 	// Flat, the view fits the course. In 3d it is the ground the camera
 	// sees, out into the haze, as the map to drape over the terrain; the
 	// course is drawn into it as onto a flat map, so it lies on the ground.
@@ -338,6 +353,10 @@ func runMap(cmd *cobra.Command, args []string) error {
 	} else {
 		view, cropped = render.Fit(extent(part, viewRefs), st.Width, st.Height, maxMapZoom)
 	}
+	// The views the map under the course is drawn from, at the ground's own
+	// longitudes: the view itself, or its two sides of the meridian.
+	view, sides := halves(view, shift)
+	grounds := viewsOf(sides)
 	errw := cmd.ErrOrStderr()
 	if cropped {
 		fmt.Fprintf(errw, "course: the course is wider than the map at this size; it is drawn cropped\n")
@@ -353,12 +372,12 @@ func runMap(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if n, short := mapNeed(root, manifest, src, view); short && offerToFill(cmd.Context(), errw, n, mapOpts.yes) {
+	if n, short := mapNeed(root, manifest, src, grounds...); short && offerToFill(cmd.Context(), errw, n, mapOpts.yes) {
 		if manifest, src, err = tilesIn(root, mapOpts.archive); err != nil {
 			return err
 		}
 	}
-	ts, err := terrainFor(cmd, st, root, view)
+	ts, err := terrainFor(cmd, st, root, grounds...)
 	if err != nil {
 		return err
 	}
@@ -387,7 +406,15 @@ func runMap(cmd *cobra.Command, args []string) error {
 	if threeD {
 		facing = &cam.Heading
 	}
-	img, res, err := basemap(cmd, src, manifest, ts, view, palette, mapLabelSize(st, scale), facing)
+	var (
+		img *image.RGBA
+		res *render.Result
+	)
+	if threeD {
+		img, res, err = basemap(cmd, src, manifest, ts, view, palette, mapLabelSize(st, scale), facing)
+	} else {
+		img, res, err = joinedBasemap(cmd, src, manifest, ts, view, sides, palette, mapLabelSize(st, scale))
+	}
 	if err != nil {
 		return err
 	}
@@ -847,22 +874,30 @@ func tilesIn(root, archive string) (slice.Manifest, *slice.Source, error) {
 
 // mapNeed is what the store lacks for the view, at the zoom it will be drawn
 // at -- no deeper than the archive the store was filled from goes.
-func mapNeed(root string, m slice.Manifest, src *slice.Source, v render.View) (need, bool) {
-	z, _, err := v.Zoom()
+func mapNeed(root string, m slice.Manifest, src *slice.Source, views ...render.View) (need, bool) {
+	z, _, err := views[0].Zoom()
 	if err != nil {
 		return need{}, false
 	}
-	b := slice.Bounds{West: v.Bounds.West, South: v.Bounds.South, East: v.Bounds.East, North: v.Bounds.North}
-	n := need{root: root, archive: m.Source, areas: []slice.Bounds{b}, zoom: z, why: "to draw this map"}
+	n := need{root: root, archive: m.Source, zoom: z, why: "to draw this map"}
+	for _, v := range views {
+		n.areas = append(n.areas, boundsOf(v))
+	}
 	if src == nil {
 		return n, true
 	}
 	n.zoom = fetch.DrawnZoom(src, z)
-	held, wanted, err := src.HeldAt(b, n.zoom)
-	if err != nil || held >= wanted {
+	for _, b := range n.areas {
+		held, wanted, err := src.HeldAt(b, n.zoom)
+		if err != nil {
+			return need{}, false
+		}
+		n.held, n.wanted = n.held+held, n.wanted+wanted
+	}
+	if n.held >= n.wanted {
 		return need{}, false
 	}
-	n.held, n.wanted, n.why = held, wanted, "this map needs"
+	n.why = "this map needs"
 	return n, true
 }
 

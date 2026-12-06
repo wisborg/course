@@ -335,6 +335,13 @@ its number in a disc on the line; `markers.ends` and `markers.style` in the
 for -- a tunnel, a flight over an ocean -- is dashed, because the straight line across it is
 not where the course went. The picture carries the map data's credit in its corner.
 
+A course across the antimeridian -- a flight from Sydney to San Francisco, a year of flights
+round the Pacific -- is drawn with the Pacific in the middle, as the narrowest stretch of the
+world that holds it, rather than the whole world the other way round with the crossings off
+both edges. The map under it is drawn from the two sides of the meridian and joined; the
+offers to fetch what the store lacks cover both. In 3d, and with `--compare`, the course is
+drawn at its own longitudes as before.
+
 ```
 ./course map --terrain hike.fit      # the hills shaded, with contour lines
 ```

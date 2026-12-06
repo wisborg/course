@@ -144,7 +144,10 @@ const defaultTerrainSource = "https://download.mapterhorn.com"
 // when there is still none after the offer -- the map is then drawn
 // unshaded and the report says so, as a map with no basemap is drawn on a
 // blank ground rather than refused.
-func terrainFor(cmd *cobra.Command, st mapstyle.Style, mapRoot string, v render.View) (*terrain.Store, error) {
+//
+// A map across the antimeridian is drawn from two views, one either side;
+// the terrain is measured, and offered, for both.
+func terrainFor(cmd *cobra.Command, st mapstyle.Style, mapRoot string, views ...render.View) (*terrain.Store, error) {
 	if !st.Map.Terrain {
 		if cmd.Flags().Changed("terrain-source") || cmd.Flags().Changed("terrain-store") {
 			return nil, fmt.Errorf("--terrain-source and --terrain-store say where terrain is, and --terrain is what draws it; add --terrain")
@@ -155,12 +158,19 @@ func terrainFor(cmd *cobra.Command, st mapstyle.Style, mapRoot string, v render.
 	if root == "" {
 		root = terrain.Root(mapRoot)
 	}
-	z, _, err := v.Zoom()
+	z, _, err := views[0].Zoom()
 	if err != nil {
 		return nil, err
 	}
-	if s, short := terrain.Measure(root, boundsOf(v), z); short {
-		offerTerrain(cmd.Context(), cmd.ErrOrStderr(), s, mapOpts.terrainSource, mapOpts.yes)
+	var all []terrain.Shortfall
+	lacking := false
+	for _, v := range views {
+		s, short := terrain.Measure(root, boundsOf(v), z)
+		all = append(all, s)
+		lacking = lacking || short
+	}
+	if lacking {
+		offerTerrain(cmd.Context(), cmd.ErrOrStderr(), all, mapOpts.terrainSource, mapOpts.yes)
 	}
 	ts, err := terrain.Open(root)
 	if errors.Is(err, terrain.ErrNoTerrain) {
@@ -173,7 +183,13 @@ func terrainFor(cmd *cobra.Command, st mapstyle.Style, mapRoot string, v render.
 // on a yes, on offerToFill's terms: measured from the disk, asked before
 // anything is requested -- the list of archives included -- and a no or a
 // failure only costs the shading.
-func offerTerrain(ctx context.Context, w io.Writer, s terrain.Shortfall, source string, yes bool) {
+//
+// all are the shortfalls of each view the map is drawn from, together.
+func offerTerrain(ctx context.Context, w io.Writer, all []terrain.Shortfall, source string, yes bool) {
+	s := all[0]
+	for _, o := range all[1:] {
+		s.Held, s.Wanted, s.Empty = s.Held+o.Held, s.Wanted+o.Wanted, s.Empty && o.Empty
+	}
 	if s.Empty {
 		fmt.Fprintf(w, "course: %s holds no terrain yet, to shade the map with.\n", s.Root)
 	} else {
@@ -201,16 +217,24 @@ func offerTerrain(ctx context.Context, w io.Writer, s terrain.Shortfall, source 
 		fmt.Fprintf(w, "course: reading the list of terrain archives at %s\n", index)
 	})
 	if err == nil {
-		var res terrain.Result
-		res, err = terrain.Fill(ctx, l, s.Root, s.Bounds, s.MapZoom(),
-			func(src string) (*fetch.Archive, error) { return fetch.Open(src, fetch.Options{}) },
-			func(p *terrain.Plan) {
-				if t := p.Totals(); !p.Empty() {
-					fmt.Fprintf(w, "course: %d terrain tiles, %s to download\n", t.Tiles, humanBytes(t.Transfer))
-				}
-			}, nil)
-		if err == nil && res.Written > 0 {
-			fmt.Fprintf(w, "course: fetched %d terrain tiles, %s\n", res.Written, humanBytes(res.Transfer))
+		for _, one := range all {
+			if one.Held >= one.Wanted && !one.Empty {
+				continue
+			}
+			var res terrain.Result
+			res, err = terrain.Fill(ctx, l, one.Root, one.Bounds, one.MapZoom(),
+				func(src string) (*fetch.Archive, error) { return fetch.Open(src, fetch.Options{}) },
+				func(p *terrain.Plan) {
+					if t := p.Totals(); !p.Empty() {
+						fmt.Fprintf(w, "course: %d terrain tiles, %s to download\n", t.Tiles, humanBytes(t.Transfer))
+					}
+				}, nil)
+			if err != nil {
+				break
+			}
+			if res.Written > 0 {
+				fmt.Fprintf(w, "course: fetched %d terrain tiles, %s\n", res.Written, humanBytes(res.Transfer))
+			}
 		}
 	}
 	if err != nil {
