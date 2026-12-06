@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/image/font"
+
 	"github.com/wisborg/osmbase/render"
 
 	"github.com/wisborg/course"
@@ -144,5 +146,77 @@ func TestMapAcrossTheAntimeridian(t *testing.T) {
 	}
 	if hasColour(img, ink, 0, 20, 0, 300) || hasColour(img, ink, 380, 400, 0, 300) {
 		t.Error("the flight runs off an edge of the map")
+	}
+}
+
+// The names of the sides of a joined map all go on it, where the sides put
+// them; a name from across the meridian goes on where its text crosses it,
+// clears them, and stays on the picture -- and nowhere else, since it is
+// one the sides already had or left out at an edge.
+func TestPlaceSeamNames(t *testing.T) {
+	frame := render.View{Bounds: render.Bounds{West: -100, South: -50, East: 100, North: 60}, Width: 1000, Height: 600}
+	shift := -160.0
+	frame, hs := halves(frame, shift)
+	seam := hs[1].x
+	r, err := frame.Resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	face := faceAt(14)
+	m := face.Metrics()
+	asc, desc := m.Ascent.Ceil(), m.Descent.Ceil()
+	// A name centred at pixel (x, y) of the frame, at the ground's own
+	// longitude, as a side lifts it: the middle of its box.
+	name := func(text string, x, y int) seamName {
+		c := r.Coord(float64(x), float64(y)+float64(desc-asc)/2)
+		return seamName{PointLabel: render.PointLabel{Text: text, At: render.Coord{Lat: c.Lat, Lon: wrapLon(c.Lon + shift)}, Face: face}}
+	}
+	sides := [][]seamName{{name("Left", seam-200, 300)}, {name("Right", seam+200, 300), name("Tonga", seam+30, 400)}}
+	across := []seamName{
+		name("Fiji", seam, 300),       // across the meridian, clear
+		name("Tuvalu", seam, 400),     // across it, over Tonga
+		name("Left", seam-200, 300),   // a side's own again
+		name("Chukotka", seam+5, 3),   // off the top
+		name("Wallis", seam-150, 200), // on one side only
+	}
+	got := map[string]placedName{}
+	for _, p := range placeSeamNames(frame, shift, sides, across, seam) {
+		got[p.Text] = p
+	}
+	want := []string{"Left", "Right", "Tonga", "Fiji"}
+	if len(got) != len(want) {
+		t.Errorf("placed %v; want %v", got, want)
+	}
+	for _, w := range want {
+		if _, ok := got[w]; !ok {
+			t.Errorf("%q is not placed", w)
+		}
+	}
+	// Where a side put it: centred on its place, on its baseline.
+	f := got["Fiji"]
+	if w := font.MeasureString(face, "Fiji").Ceil(); abs(f.x+w/2-seam) > 1 || abs(f.y-300) > 1 {
+		t.Errorf("Fiji starts at (%d, %d); want its middle at (%d, 300)", f.x, f.y, seam)
+	}
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
+// The strips either side of the meridian are at the halves' scale, each
+// ending at it.
+func TestSeamStrips(t *testing.T) {
+	_, hs := halves(render.View{Bounds: render.Bounds{West: -100, South: -50, East: 100, North: 60}, Width: 4000, Height: 600}, -160)
+	ss := seamStrips(hs)
+	l, r := ss[0], ss[1]
+	if l.Bounds.East != 180 || r.Bounds.West != -180 || l.Width != 500 || r.Width != 500 {
+		t.Errorf("strips %+v and %+v; want 500 pixels each, meeting at the meridian", l, r)
+	}
+	per := func(v render.View) float64 { return (v.Bounds.East - v.Bounds.West) / float64(v.Width) }
+	if math.Abs(per(l)-per(hs[0].v)) > 1e-12 || math.Abs(per(r)-per(hs[1].v)) > 1e-12 || l.Bounds.South != hs[0].v.Bounds.South {
+		t.Errorf("the strips are not at the halves' scale")
 	}
 }

@@ -411,9 +411,9 @@ func runMap(cmd *cobra.Command, args []string) error {
 		res *render.Result
 	)
 	if threeD {
-		img, res, err = basemap(cmd, src, manifest, ts, view, palette, mapLabelSize(st, scale), facing)
+		img, res, err = basemap(cmd, src, manifest, ts, view, palette, mapLabelSize(st, scale), facing, liftNone)
 	} else {
-		img, res, err = joinedBasemap(cmd, src, manifest, ts, view, sides, palette, mapLabelSize(st, scale))
+		img, res, err = joinedBasemap(cmd, src, manifest, ts, view, shift, sides, palette, mapLabelSize(st, scale))
 	}
 	if err != nil {
 		return err
@@ -911,7 +911,10 @@ func mapNeed(root string, m slice.Manifest, src *slice.Source, views ...render.V
 // and the names along streets and contours, which stay on the ground, are
 // turned to read upright for the camera rather than for a north-up reader.
 // Nil for a flat map.
-func basemap(cmd *cobra.Command, src *slice.Source, m slice.Manifest, ts *terrain.Store, v render.View, p render.Palette, labelSize float64, facing *float64) (*image.RGBA, *render.Result, error) {
+//
+// lift takes names off the map into the result instead, for a caller
+// joining it to the view beside it: see seam.go.
+func basemap(cmd *cobra.Command, src *slice.Source, m slice.Manifest, ts *terrain.Store, v render.View, p render.Palette, labelSize float64, facing *float64, lift lifting) (*image.RGBA, *render.Result, error) {
 	blank := func() *image.RGBA {
 		img := image.NewRGBA(image.Rect(0, 0, v.Width, v.Height))
 		draw.Draw(img, img.Bounds(), image.NewUniform(p.Background), image.Point{}, draw.Src)
@@ -926,6 +929,12 @@ func basemap(cmd *cobra.Command, src *slice.Source, m slice.Manifest, ts *terrai
 	}
 	if facing != nil {
 		o.LiftPointLabels, o.LabelsFacing = true, *facing
+	}
+	switch lift {
+	case liftPlaces:
+		o.LiftPointLabels = true
+	case liftAll:
+		o.LiftLabels = true
 	}
 	if ts != nil {
 		z, _, err := v.Zoom()

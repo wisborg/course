@@ -2,13 +2,19 @@ package main
 
 import (
 	"image"
+	"image/color"
 	"image/draw"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 
+	"golang.org/x/image/font"
+	"golang.org/x/image/math/fixed"
+
 	"github.com/spf13/cobra"
 
+	"github.com/wisborg/osmbase/mercator"
 	"github.com/wisborg/osmbase/render"
 	"github.com/wisborg/osmbase/slice"
 	"github.com/wisborg/osmbase/terrain"
@@ -174,18 +180,42 @@ func viewsOf(hs []half) []render.View {
 	return vs
 }
 
+// lifting is which names basemap takes off the map into its result.
+type lifting int
+
+const (
+	// liftNone draws every name on the map.
+	liftNone lifting = iota
+	// liftPlaces takes the places' names off, placed as on any map.
+	liftPlaces
+	// liftAll takes every name off, placed as if the map went on past
+	// its edges.
+	liftAll
+)
+
 // joinedBasemap is basemap drawn from each half and joined into one picture
 // of the frame. Its result says what the two said together: how much of
 // the picture the map and terrain cover, as shares of the whole, and every
 // elevation source either credits, once.
-func joinedBasemap(cmd *cobra.Command, src *slice.Source, m slice.Manifest, ts *terrain.Store, frame render.View, hs []half, p render.Palette, labelSize float64) (*image.RGBA, *render.Result, error) {
+//
+// Each side leaves out the names of places that would run off it -- at the
+// meridian too, where the picture goes on, leaving a gap down the middle of
+// the Pacific: Fiji, astride it; Auckland, whose name reaches over it. So
+// the sides' place names are taken off them, placed as each placed them,
+// and to them are added those that cross the meridian, from a narrow strip
+// either side of it rendered placing names as if the map went on: each where
+// it clears the names already there. Names along lines -- roads, contour
+// heights -- stay on their side, and the few across the meridian, mostly
+// ocean, are left out.
+func joinedBasemap(cmd *cobra.Command, src *slice.Source, m slice.Manifest, ts *terrain.Store, frame render.View, shift float64, hs []half, p render.Palette, labelSize float64) (*image.RGBA, *render.Result, error) {
 	if len(hs) == 1 {
-		return basemap(cmd, src, m, ts, hs[0].v, p, labelSize, nil)
+		return basemap(cmd, src, m, ts, hs[0].v, p, labelSize, nil, liftNone)
 	}
 	img := image.NewRGBA(image.Rect(0, 0, frame.Width, frame.Height))
 	var joined *render.Result
-	for _, h := range hs {
-		part, res, err := basemap(cmd, src, m, ts, h.v, p, labelSize, nil)
+	var sides [][]seamName
+	for side, h := range hs {
+		part, res, err := basemap(cmd, src, m, ts, h.v, p, labelSize, nil, liftPlaces)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -193,6 +223,7 @@ func joinedBasemap(cmd *cobra.Command, src *slice.Source, m slice.Manifest, ts *
 		if res == nil {
 			continue
 		}
+		sides = append(sides, liftedPlaces(res, side))
 		share := float64(h.v.Width) / float64(frame.Width)
 		if joined == nil {
 			joined = &render.Result{Zoom: res.Zoom, ContinuousZoom: res.ContinuousZoom, Attribution: res.Attribution, TerrainZoom: res.TerrainZoom, ContourInterval: res.ContourInterval}
@@ -205,10 +236,127 @@ func joinedBasemap(cmd *cobra.Command, src *slice.Source, m slice.Manifest, ts *
 		joined.TerrainNotice = joinNotices(joined.TerrainNotice, res.TerrainNotice)
 		joined.ContourInterval = max(joined.ContourInterval, res.ContourInterval)
 	}
-	if joined != nil {
-		joined.Image = img
+	if joined == nil {
+		return img, nil, nil
 	}
+	joined.Image = img
+	var across []seamName
+	for side, strip := range seamStrips(hs) {
+		// Names only: no terrain to shade a picture thrown away.
+		_, res, err := basemap(cmd, src, m, nil, strip, p, labelSize, nil, liftAll)
+		if err != nil {
+			return nil, nil, err
+		}
+		across = append(across, liftedPlaces(res, side)...)
+	}
+	names := placeSeamNames(frame, shift, sides, across, hs[1].x)
+	drawSeamNames(img, names, p)
 	return img, joined, nil
+}
+
+// seamStrips are narrow views either side of the meridian, at the halves'
+// scale: wide enough to hold the place of any name reaching over it.
+func seamStrips(hs []half) []render.View {
+	l, r := hs[0].v, hs[1].v
+	w := min(max(256, (l.Width+r.Width)/8), l.Width, r.Width)
+	per := (l.Bounds.East - l.Bounds.West) / float64(l.Width)
+	ls, rs := l, r
+	ls.Width, rs.Width = w, w
+	ls.Bounds.West = 180 - float64(w)*per
+	rs.Bounds.East = -180 + float64(w)*per
+	return []render.View{ls, rs}
+}
+
+// seamName is a place's name one side of a joined map lifted off itself,
+// and which side.
+type seamName struct {
+	render.PointLabel
+	side int
+}
+
+// liftedPlaces are the places' names res lifted, most important first.
+func liftedPlaces(res *render.Result, side int) []seamName {
+	if res == nil {
+		return nil
+	}
+	out := make([]seamName, len(res.PointLabels))
+	for i := range res.PointLabels {
+		out[i] = seamName{PointLabel: res.PointLabels[i], side: side}
+	}
+	return out
+}
+
+// placedName is a name where it is drawn on the joined picture: the start
+// of its text, on its baseline.
+type placedName struct {
+	seamName
+	x, y int
+}
+
+// placeSeamNames are the names that go on the joined picture of frame, the
+// frame turned by shift, whose sides meet at pixel seam: every name of each
+// side, each where its side put it, and then each name of across whose
+// text crosses the seam, where it clears every name already taken and
+// stays on the picture. A side's names never overlap one another, nor
+// reach over the seam, so it is only names across it that are left out.
+func placeSeamNames(frame render.View, shift float64, sides [][]seamName, across []seamName, seam int) []placedName {
+	r, err := frame.Resolve()
+	if err != nil {
+		return nil
+	}
+	const pad = render.DefaultLabelPadding
+	place := func(n seamName) (placedName, image.Rectangle, bool) {
+		if n.Face == nil {
+			return placedName{}, image.Rectangle{}, false
+		}
+		w := font.MeasureString(n.Face, n.Text).Ceil()
+		m := n.Face.Metrics()
+		asc, desc := m.Ascent.Ceil(), m.Descent.Ceil()
+		// A side gives the middle of the name's box; its text starts half
+		// its width left of that, on a baseline below the middle by half
+		// the ascent less the descent.
+		cx, cy := r.WorldPixel(mercator.Project(wrapLon(n.At.Lon-shift), n.At.Lat))
+		x, y := int(math.Round(cx)), int(math.Round(cy+float64(asc-desc)/2))
+		box := image.Rect(x-w/2-pad, y-asc-pad, x+w/2+pad, y+desc+pad)
+		return placedName{seamName: n, x: x - w/2, y: y}, box, true
+	}
+	var taken []image.Rectangle
+	var out []placedName
+	for _, side := range sides {
+		for _, n := range side {
+			if p, box, ok := place(n); ok {
+				taken = append(taken, box)
+				out = append(out, p)
+			}
+		}
+	}
+	picture := image.Rect(0, 0, frame.Width, frame.Height)
+	for _, n := range across {
+		p, box, ok := place(n)
+		if !ok || box.Min.X >= seam || box.Max.X <= seam || !box.In(picture) || slices.ContainsFunc(taken, box.Overlaps) {
+			continue
+		}
+		taken = append(taken, box)
+		out = append(out, p)
+	}
+	return out
+}
+
+// drawSeamNames draws the names placed on img as a render draws a place's
+// name on a flat map: in the palette's label ink, its quieter one for a
+// minor place, or its boundary ink for a country or a state, with no halo.
+func drawSeamNames(img *image.RGBA, names []placedName, p render.Palette) {
+	for _, n := range names {
+		ink := p.Label
+		switch {
+		case n.Political && p.BoundaryLabel != (color.RGBA{}):
+			ink = p.BoundaryLabel
+		case n.Minor && p.LabelMinor != (color.RGBA{}):
+			ink = p.LabelMinor
+		}
+		d := font.Drawer{Dst: img, Src: image.NewUniform(ink), Face: n.Face, Dot: fixed.P(n.x, n.y)}
+		d.DrawString(n.Text)
+	}
 }
 
 // joinNotices is the elevation sources of two notices, each once, in the

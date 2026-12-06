@@ -338,7 +338,8 @@ not where the course went. The picture carries the map data's credit in its corn
 A course across the antimeridian -- a flight from Sydney to San Francisco, a year of flights
 round the Pacific -- is drawn with the Pacific in the middle, as the narrowest stretch of the
 world that holds it, rather than the whole world the other way round with the crossings off
-both edges. The map under it is drawn from the two sides of the meridian and joined; the
+both edges. The map under it is drawn from the two sides of the meridian and joined, with the
+names of places that reach over the meridian -- Fiji, Auckland -- written across the join; the
 offers to fetch what the store lacks cover both. In 3d, and with `--compare`, the course is
 drawn at its own longitudes as before.
 
