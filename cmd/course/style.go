@@ -245,7 +245,7 @@ func markerSpacing(st mapstyle.Style, u units.Set) routemap.Spacing {
 // markerMarks is how st draws a course's markers, as routemap.Drawing takes
 // it.
 func markerMarks(st mapstyle.Style) routemap.Marks {
-	mk := routemap.Marks{Pins: st.Markers.Ends == "pin"}
+	mk := routemap.Marks{Pins: st.Markers.Ends == "pin", Places: st.Markers.Ends == "place"}
 	switch st.Markers.Style {
 	case "disc":
 		mk.Distance = render.ShapeNumberDisc

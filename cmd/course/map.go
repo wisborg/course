@@ -27,6 +27,7 @@ import (
 
 	"github.com/wisborg/course"
 	"github.com/wisborg/course/compare"
+	"github.com/wisborg/course/mapstyle"
 	"github.com/wisborg/course/match"
 	"github.com/wisborg/course/routemap"
 
@@ -444,6 +445,31 @@ func runMap(cmd *cobra.Command, args []string) error {
 		}
 	}
 	drawing = routemap.WithReferences(drawing, refs, look.refInks, look.refLooks, inks.Halo, scale, view, routemap.FromCourse("", c).Points)
+	// A legend is drawn when there is more than the course to tell apart,
+	// or when one was asked for by name or place; never with --legend none.
+	// On a flat map its corner is chosen now, from the drawing, so that the
+	// places' labels can be kept out from under it; in 3d it is chosen from
+	// the picture.
+	lg := legendFor(st, refs, col, names, name, look, len(activities), face, scale, creditOf(manifest, res))
+	if lg.wanted && !threeD {
+		corner := lg.corner
+		if corner == "auto" {
+			// What the legend would hide: the course, its markers and
+			// labels and references, drawn again on nothing.
+			bare := image.NewRGBA(img.Bounds())
+			if err := render.Draw(bare, view, drawing, face); err != nil {
+				return err
+			}
+			corner = quietestCorner(bare, lg.size, lg.margin, lg.credit)
+		}
+		lg.plate = legendPlate(img.Bounds(), lg.size, corner, lg.margin, lg.credit)
+	}
+	// Several activities' places, close together on a map of the world,
+	// are labelled where their words clear one another and the legend. In
+	// 3d the markers stand on the picture, where a flat map's pixels are not.
+	if len(activities) > 1 && !threeD {
+		drawing = routemap.PlaceLabels(drawing, view, face, lg.plate)
+	}
 	// In 3d the lines are draped, so they follow the ground, but the
 	// markers stand upright on the picture: lying on the ground, a label in
 	// the distance or on a slope is squashed past reading.
@@ -478,54 +504,24 @@ func runMap(cmd *cobra.Command, args []string) error {
 		}
 		img = pic.Image
 	}
-	// A legend is drawn when there is more than the course to tell apart,
-	// or when one was asked for by name or place; never with --legend none.
-	position := st.Legend.Position
-	asked := len(mapOpts.titles) > 0 || (position != "auto" && position != "none")
-	if (len(refs) > 0 || col != nil || asked || len(activities) > 1) && position != "none" {
-		var legend []entry
-		switch {
-		case col == nil && len(activities) > 1:
-			// Numbered as their starts and finishes are on the map.
-			for i := range activities {
-				legend = append(legend, entry{name: fmt.Sprintf("%d  %s", i+1, names[i]), ink: look.actInks[i], pattern: look.actLooks[i].Pattern})
-			}
-		case col == nil:
-			legend = append(legend, entry{name: name, ink: look.actInks[0], pattern: look.actLooks[0].Pattern})
-		default:
-			legend = append(legend, entry{name: col.legend, ramp: &col.ramp})
-		}
-		for i, r := range refs {
-			name := r.Name
-			switch {
-			case r.Follows && len(r.Apart) == 0:
-				name += ", followed all the way"
-			case r.Follows:
-				name += ", where the course left it"
-			}
-			legend = append(legend, entry{name: name, ink: look.refInks[i], pattern: look.refLooks[i].Pattern})
-		}
-		size, margin := legendSize(legend, face, scale), metricsFor(face, scale).pad
-		credit := creditSpace(creditOf(manifest, res), face, margin)
-		corner := position
+	if lg.wanted && lg.plate.Empty() {
+		corner := lg.corner
 		if corner == "auto" {
-			// What the legend would hide: the course, its markers and
-			// labels and references, drawn again on nothing -- or in 3d,
-			// where the course and references are seen.
+			// What the legend would hide: the course and references where
+			// they are seen in 3d.
 			bare := image.NewRGBA(img.Bounds())
-			if pic != nil {
-				locate := pic.Locate
-				if air != nil {
-					locate = air.locate(pic)
-				}
-				seenOn(bare, locate, framed(c, nil), max(2, int(4*scale)))
-				seenOn(bare, pic.Locate, framed(&course.Course{}, refs), max(2, int(4*scale)))
-			} else if err := render.Draw(bare, view, drawing, face); err != nil {
-				return err
+			locate := pic.Locate
+			if air != nil {
+				locate = air.locate(pic)
 			}
-			corner = quietestCorner(bare, size, margin, credit)
+			seenOn(bare, locate, framed(c, nil), max(2, int(4*scale)))
+			seenOn(bare, pic.Locate, framed(&course.Course{}, refs), max(2, int(4*scale)))
+			corner = quietestCorner(bare, lg.size, lg.margin, lg.credit)
 		}
-		drawLegend(img, legend, face, scale, legendPlate(img.Bounds(), size, corner, margin, credit))
+		lg.plate = legendPlate(img.Bounds(), lg.size, corner, lg.margin, lg.credit)
+	}
+	if lg.wanted {
+		drawLegend(img, lg.entries, face, scale, lg.plate)
 	}
 	render.DrawCredit(img, creditOf(manifest, res), face)
 	img = withHeader(img, top)
@@ -1010,4 +1006,51 @@ func measured(c *course.Course) bool {
 		}
 	}
 	return len(c.Points) > 0
+}
+
+// legend is the map's legend: whether one is drawn, what it says, its size
+// and the corner asked for, and once placed, its plate.
+type legend struct {
+	wanted         bool
+	entries        []entry
+	size           image.Point
+	margin, credit int
+	corner         string
+	plate          image.Rectangle
+}
+
+// legendFor is the legend of a map of n activities named names, or of the
+// course name, with refs and col, in the style's corner.
+func legendFor(st mapstyle.Style, refs []routemap.Reference, col *colouring, names []string, name string, look drawn, n int, face font.Face, scale float64, credit string) legend {
+	position := st.Legend.Position
+	asked := len(mapOpts.titles) > 0 || (position != "auto" && position != "none")
+	lg := legend{corner: position}
+	if !(len(refs) > 0 || col != nil || asked || n > 1) || position == "none" {
+		return lg
+	}
+	lg.wanted = true
+	switch {
+	case col == nil && n > 1:
+		// Numbered as their starts and finishes are on the map.
+		for i := 0; i < n; i++ {
+			lg.entries = append(lg.entries, entry{name: fmt.Sprintf("%d  %s", i+1, names[i]), ink: look.actInks[i], pattern: look.actLooks[i].Pattern})
+		}
+	case col == nil:
+		lg.entries = append(lg.entries, entry{name: name, ink: look.actInks[0], pattern: look.actLooks[0].Pattern})
+	default:
+		lg.entries = append(lg.entries, entry{name: col.legend, ramp: &col.ramp})
+	}
+	for i, r := range refs {
+		name := r.Name
+		switch {
+		case r.Follows && len(r.Apart) == 0:
+			name += ", followed all the way"
+		case r.Follows:
+			name += ", where the course left it"
+		}
+		lg.entries = append(lg.entries, entry{name: name, ink: look.refInks[i], pattern: look.refLooks[i].Pattern})
+	}
+	lg.size, lg.margin = legendSize(lg.entries, face, scale), metricsFor(face, scale).pad
+	lg.credit = creditSpace(credit, face, lg.margin)
+	return lg
 }

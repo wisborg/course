@@ -46,6 +46,12 @@ type Marks struct {
 	// the words "Start" and "Finish": the pin says which end it is. A
 	// course that ends where it started has one pin for both.
 	Pins bool
+	// Places draws several activities' ends as a small white disc ringed
+	// in near black for each place, the same for a start and a finish, in
+	// place of pins or dots: for a network of flights, where most places
+	// are both and a pin for each would be larger than the country it
+	// stands in. A single course's ends are dots with it.
+	Places bool
 	// Distance is what a distance marker is drawn as: render.ShapeDot, the
 	// zero value, for a dot with its number beside it, or
 	// render.ShapeNumberDisc, ShapeNumberPin or ShapeNumberRing for the

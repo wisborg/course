@@ -175,8 +175,11 @@ var MarkerStyles = []string{"disc", "pin", "ring", "dot"}
 
 // EndStyles are what a course's start and finish may be drawn as: balloon
 // pins, a green one with a "play" triangle and a red one with a checkered
-// head, or dots with the words "Start" and "Finish" beside them.
-var EndStyles = []string{"pin", "dot"}
+// head; dots with the words "Start" and "Finish" beside them; or, for
+// several activities, a small ring for each place, the same for a start
+// and a finish, as a network of flights is best drawn. A single course's
+// ends are dots with place.
+var EndStyles = []string{"pin", "dot", "place"}
 
 // LegendPositions are where a legend may go.
 var LegendPositions = []string{"auto", "top-left", "top-right", "bottom-left", "bottom-right", "none"}
@@ -739,7 +742,7 @@ var descriptions = map[string]string{
 	"markers":                      "The distance markers, on a course whose file recorded distance, and the\nstart and finish.",
 	"markers.every":                "The distance between them, in the distance unit; auto for one that suits\nthe course's length; none for no markers.",
 	"markers.style":                "What a distance marker is: disc, the number in a disc; pin, in a small\npin; ring, in a white disc ringed in colour; dot, beside a dot.",
-	"markers.ends":                 "What the start and finish are: pin, a green pin with a play symbol and a\nred one with a checkered head; dot, dots with Start and Finish beside them.",
+	"markers.ends":                 "What the start and finish are: pin, a green pin with a play symbol and a\nred one with a checkered head; dot, dots with Start and Finish beside them;\nplace, with --separate, a small ring for each place, named by its airport's\ncode for a flight -- for a network of flights.",
 	"colouring":                    "What the course's line is coloured by along it; --colour, --grade-cap,\n--power-source and --temperature-source are the same as setting these.",
 	"colouring.by":                 "none, or one of pace, speed, grade-adjusted-pace, elevation, grade,\nheart-rate, power, air-power, cadence, temperature, humidity.",
 	"colouring.grade-cap":          "With by: grade, the steepest grade the colours tell apart, in per cent\neither way; steeper takes the end colour.",

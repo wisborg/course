@@ -254,6 +254,15 @@ func TestMapSeparate(t *testing.T) {
 	if img := draw(); inSecond(img) {
 		t.Error("merged: part of the course is in the second activity ink")
 	}
+	// With markers.ends=place, the ends are rings, and nothing is in a
+	// start pin's green; with pins it is.
+	green := [3]uint8{0x1E, 0x9E, 0x4A}
+	if img := draw("--separate", "--set", "markers.ends=place"); hasColour(img, green, 0, 1200, 0, 900) {
+		t.Error("--separate with markers.ends=place: a start pin")
+	}
+	if img := draw("--separate"); !hasColour(img, green, 0, 1200, 0, 900) {
+		t.Error("--separate with pins: no start pin")
+	}
 
 	// Merged, the two files are still two legs, each with its great
 	// circle: the second is in the second reference ink, which a single

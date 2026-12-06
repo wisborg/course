@@ -456,7 +456,7 @@ legend:
 markers:
   every: auto            # distance units between distance markers, auto, or none
   style: disc            # the number in a disc, pin (a small pin), ring (a ringed disc), or dot
-  ends: pin              # start and finish as pins, or dot (dots labelled Start and Finish)
+  ends: pin              # start and finish as pins, dot (dots labelled Start and Finish), or place (see Several activities)
 units:                   # --units and --unit are the same; see Units
   system: metric         # metric or imperial
   distance: auto         # km, mi or nm, or auto for the system's
@@ -516,8 +516,23 @@ recording has one. `--separate` draws each as its own activity instead: in its o
 with its own distance markers and its own start and finish, numbered in the order the files
 were given, and a legend line for each, its file's name or one `--title` for each file in
 turn. Where one activity finishes and the next starts, the two are one pin, half green and
-half red, labelled with both, "Finish 1 · Start 2". With `--colour`, the activities share one scale, so the same colour is
-the same pace, or grade, on each.
+half red, labelled with both, "Finish 1 · Start 2". With `--colour`, the activities share one
+scale, so the same colour is the same pace, or grade, on each.
+
+A flight's ends are its airports, named by their codes as the flight tracker's file gives them,
+and an airport is one place however many flights used it: a year of flights from home is one
+pin at home labelled SYD, not a dozen starts and finishes -- the legend says which flights they
+were. Places too close to draw apart on the map are one marker labelled with each, "ZQN · SZS ·
+IVC", and every label goes beside its marker where it is clear of the others, of the markers
+and of the legend: to the right, the left, a corner, above or below.
+
+For a network of flights, `markers.ends: place` (or `--set markers.ends=place`) draws each place
+as a small white ring instead of a pin: a pin for every airport on a map of the world is larger
+than the country it stands in, and most places in a network are both a start and a finish.
+
+```
+./course map --separate --set markers.ends=place --map-title "Flights - 2026" QF67.kml QF68.kml ...
+```
 
 ### The legend
 
