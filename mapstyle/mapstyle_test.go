@@ -176,6 +176,10 @@ func TestValidate(t *testing.T) {
 		{"references.Loop.opacity=2", "references.Loop.opacity"},
 		{"course.beside=true", "course.beside: only a reference is drawn beside the course"},
 		{"activities.2.beside=false", "activities.2.beside: only a reference"},
+		{"legend.flight-title={number}: {origin} → {to}", "legend.flight-title: {origin} is not a field; a flight's title has {number}, {callsign}"},
+		{"legend.flight-title=", "legend.flight-title: give a title"},
+		{"airports.SYDNEY=Sydney", `airports.SYDNEY: "SYDNEY" is not an airport's code`},
+		{"airports.SYD= ", "airports.SYD: give the name"},
 	} {
 		s := Default()
 		if err := s.Set(c.set); err != nil {
@@ -199,6 +203,9 @@ func TestWrite(t *testing.T) {
 	s := Default()
 	s.Set("activities.2.width=6")
 	s.Set("references.Loop.colour=#0077aa")
+	if err := s.Set("airports.SYD=Sydney"); err != nil {
+		t.Fatal(err)
+	}
 	var b bytes.Buffer
 	if err := s.Write(&b, map[string]string{"course.colour": "light palette: #1b1b1b"}); err != nil {
 		t.Fatal(err)
@@ -208,6 +215,7 @@ func TestWrite(t *testing.T) {
 		"palette: light", "size: 13", "label-size: auto", "position: auto", "every: auto", "halo: auto", "by: none", "grade-cap: 15", "power-source: auto", "width: 1600", "height: 1000", "# The picture's width in pixels", "colours: []", "width: 2.25", "style: dashed", "beside: true", "# true: a reference drawn whole is drawn beside the course",
 		"# A hex colour", "# solid, dashed or dotted.", "colour: auto # light palette: #1b1b1b",
 		"Loop:", "width: 6",
+		"flight-title: '{number}: {from} → {to}'", "airports:", "SYD: Sydney", "# The names a flight's title calls airports by",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the written style has no %q:\n%s", want, out)
@@ -218,7 +226,7 @@ func TestWrite(t *testing.T) {
 	if err := back.Read(strings.NewReader(out)); err != nil {
 		t.Fatalf("reading it back: %v\n%s", err, out)
 	}
-	if back.Palette != "light" || *back.Activities[1].Width != 6 || back.References["Loop"].Colour != "#0077aa" {
+	if back.Palette != "light" || *back.Activities[1].Width != 6 || back.References["Loop"].Colour != "#0077aa" || back.Airports["SYD"] != "Sydney" || back.Legend.FlightTitle != Default().Legend.FlightTitle {
 		t.Errorf("read back: %+v", back)
 	}
 }
@@ -289,5 +297,25 @@ func TestMarkerStyles(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("--set %s: %v, want %q", c.set, err, c.want)
 		}
+	}
+}
+
+// A flight's title and an airport's name are set as typed: braces are a
+// title's fields, not YAML's mapping, and a name is not read as a number.
+func TestSetText(t *testing.T) {
+	s := Default()
+	for _, set := range []string{"legend.flight-title={number}: {from} → {to}, on {registration}", "airports.OOL=Gold Coast", "airports.NAN=1", "airports.YES=true"} {
+		if err := s.Set(set); err != nil {
+			t.Fatalf("--set %s: %v", set, err)
+		}
+	}
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if s.Legend.FlightTitle != "{number}: {from} → {to}, on {registration}" || s.Airports["OOL"] != "Gold Coast" || s.Airports["NAN"] != "1" || s.Airports["YES"] != "true" {
+		t.Errorf("set %q and %v", s.Legend.FlightTitle, s.Airports)
+	}
+	if err := s.Set("airports.SYD.name=Sydney"); err == nil || !strings.Contains(err.Error(), "airports.SYD=Sydney") {
+		t.Errorf("an airport's name as a group: %v", err)
 	}
 }

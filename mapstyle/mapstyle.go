@@ -68,6 +68,9 @@ type Style struct {
 	// reference's, a file's without its extension, "Great circle 1".
 	// Each says only what differs from Reference.
 	References map[string]Line `yaml:"references"`
+	// Airports are the names a flight's title calls its airports by, by
+	// their codes: SYD: Sydney. An airport not here is called by its code.
+	Airports map[string]string `yaml:"airports"`
 }
 
 // Units are the units numbers are shown in: a system, and the unit for each
@@ -154,7 +157,22 @@ type Legend struct {
 	// Position is one of LegendPositions: a corner; auto for whichever
 	// corner covers least of the course; none for no legend.
 	Position string `yaml:"position"`
+	// FlightTitle is what the legend calls a flight with no --title: the
+	// fields of FlightFields in braces, "{number}: {from} → {to}", filled
+	// from the flight tracker's file; none for its file's name.
+	FlightTitle string `yaml:"flight-title"`
 }
+
+// FlightFields are the fields a flight's title may have, each in braces:
+// its flight number (or its callsign, or the aircraft's registration, for a
+// flight with none), its callsign, the airports it left and reached by the
+// names Airports gives them or by their codes, those codes, and the
+// aircraft's model and registration. A file of several flights is titled
+// with each number, its first airport and its last.
+var FlightFields = []string{"number", "callsign", "from", "to", "from-code", "to-code", "aircraft", "registration"}
+
+// flightField is a field in a flight's title.
+var flightField = regexp.MustCompile(`\{([^{}]*)\}`)
 
 // Markers are the course's distance markers, on a course whose file
 // recorded distance, and how its start and finish are marked.
@@ -253,13 +271,14 @@ func Default() Style {
 		Text:       Text{Size: 13},
 		Map:        Map{LabelSize: "auto", Contours: true},
 		View:       View{Mode: "flat", Heading: "auto", Pitch: 35, FOV: 40, Exaggeration: 1, Shadow: true},
-		Legend:     Legend{Position: "auto"},
+		Legend:     Legend{Position: "auto", FlightTitle: "{number}: {from} → {to}"},
 		Markers:    Markers{Every: "auto", Style: "disc", Ends: "pin"},
 		Colouring:  Colouring{By: "none", GradeCap: 15, PowerSource: "auto", TemperatureSource: "auto", Width: 3},
 		Course:     Line{Colour: "auto", Colours: []string{}, Width: ptr(3), Opacity: "auto", Style: "solid", Halo: "auto"},
 		Activities: []Line{},
 		Reference:  Line{Colour: "auto", Colours: []string{}, Width: ptr(2.25), Opacity: "auto", Style: "dashed", Halo: "auto", Beside: yes(true)},
 		References: map[string]Line{},
+		Airports:   map[string]string{},
 	}
 }
 
@@ -324,16 +343,21 @@ func (s *Style) Set(setting string) error {
 	if !ok || path == "" {
 		return fmt.Errorf("%q: give a setting as path=value, such as course.colour=#d32f2f", setting)
 	}
-	// YAML reads # as the start of a comment, so a colour typed bare --
-	// #d32f2f, or [#112233, #445566] -- would be read as nothing. A colour
-	// not already in quotes is quoted first.
-	var v yaml.Node
-	if err := yaml.Unmarshal([]byte(bareColour.ReplaceAllString(value, "$1'$2'")), &v); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
 	val := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value}
-	if v.Kind == yaml.DocumentNode && len(v.Content) == 1 {
-		val = v.Content[0]
+	// Text is taken as given: a title's fields in braces, {number}: {from},
+	// would be read as YAML's mapping, and an airport's name might be read
+	// as a number or as true.
+	if path != "legend.flight-title" && !strings.HasPrefix(path, "airports.") {
+		// YAML reads # as the start of a comment, so a colour typed bare
+		// -- #d32f2f, or [#112233, #445566] -- would be read as nothing. A
+		// colour not already in quotes is quoted first.
+		var v yaml.Node
+		if err := yaml.Unmarshal([]byte(bareColour.ReplaceAllString(value, "$1'$2'")), &v); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		if v.Kind == yaml.DocumentNode && len(v.Content) == 1 {
+			val = v.Content[0]
+		}
 	}
 
 	var root yaml.Node
@@ -387,12 +411,15 @@ func (s *Style) Set(setting string) error {
 	return nil
 }
 
+// airportCode is an airport's IATA code, or its ICAO one.
+var airportCode = regexp.MustCompile(`^[A-Za-z0-9]{3,4}$`)
+
 // bareColour is a hex colour not in quotes: at the start, or after a
 // bracket, a comma or a space.
 var bareColour = regexp.MustCompile(`(^|[\[,\s])(#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?)\b`)
 
 var (
-	topKeys  = []string{"palette", "width", "height", "units", "text", "map", "view", "legend", "markers", "colouring", "course", "activities", "reference", "references"}
+	topKeys  = []string{"palette", "width", "height", "units", "text", "map", "view", "legend", "markers", "colouring", "course", "activities", "reference", "references", "airports"}
 	lineKeys = []string{"colour", "colours", "width", "opacity", "style", "halo", "beside"}
 	// groupKeys are the settings of each group that is not a line.
 	groupKeys = map[string][]string{
@@ -400,7 +427,7 @@ var (
 		"text":      {"size"},
 		"map":       {"label-size", "terrain", "contours"},
 		"view":      {"mode", "heading", "pitch", "fov", "exaggeration", "shadow"},
-		"legend":    {"position"},
+		"legend":    {"position", "flight-title"},
 		"markers":   {"every", "style", "ends"},
 		"colouring": {"by", "grade-cap", "power-source", "temperature-source", "width"},
 	}
@@ -443,6 +470,11 @@ func checkPath(keys []string) error {
 			return errors.New("give a reference's name and its setting, such as references.Loop.colour")
 		}
 		line = keys[2:]
+	case "airports":
+		if len(keys) > 2 {
+			return fmt.Errorf("an airport's name is one setting, by its code, such as airports.SYD=Sydney")
+		}
+		return nil
 	}
 	switch {
 	case len(line) == 0:
@@ -528,6 +560,29 @@ func (s Style) Validate() error {
 	}
 	if !slices.Contains(LegendPositions, s.Legend.Position) {
 		return fmt.Errorf("legend.position: %q is not one; use %s", s.Legend.Position, strings.Join(LegendPositions, ", "))
+	}
+	if s.Legend.FlightTitle != "none" {
+		if strings.TrimSpace(s.Legend.FlightTitle) == "" {
+			return errors.New("legend.flight-title: give a title such as \"{number}: {from} → {to}\", or none for the file's name")
+		}
+		for _, f := range flightField.FindAllStringSubmatch(s.Legend.FlightTitle, -1) {
+			if !slices.Contains(FlightFields, f[1]) {
+				return fmt.Errorf("legend.flight-title: {%s} is not a field; a flight's title has {%s}", f[1], strings.Join(FlightFields, "}, {"))
+			}
+		}
+	}
+	codes := make([]string, 0, len(s.Airports))
+	for code := range s.Airports {
+		codes = append(codes, code)
+	}
+	slices.Sort(codes)
+	for _, code := range codes {
+		if !airportCode.MatchString(code) {
+			return fmt.Errorf("airports.%s: %q is not an airport's code; give its three letters, such as SYD", code, code)
+		}
+		if strings.TrimSpace(s.Airports[code]) == "" {
+			return fmt.Errorf("airports.%s: give the name to call it by", code)
+		}
 	}
 	if s.Markers.Every != "none" {
 		if err := autoOrPositive("markers.every", s.Markers.Every, "a distance in the distance unit, or none"); err != nil {
@@ -739,6 +794,8 @@ var descriptions = map[string]string{
 	"view.shadow":                  "With 3d, draw a flight's track on the ground under it, thin and grey, where\nthe flight itself is drawn at its height: it says which place the flight\nwas over. --shadow is the same as setting it.",
 	"legend":                       "The legend saying what each line or colour is.",
 	"legend.position":              "top-left, top-right, bottom-left or bottom-right; auto for whichever covers\nleast of the course; none for no legend. --legend is the same as setting it.",
+	"legend.flight-title":          "What a flight is called with no --title, from its flight tracker's file:\n{number}, {callsign}, {from}, {to} (the airports, by the names airports\ngives them, or their codes), {from-code}, {to-code}, {aircraft},\n{registration}; none for the file's name.",
+	"airports":                     "The names a flight's title calls airports by, by their codes, such as\nSYD: Sydney; an airport not here is called by its code. On the command\nline: --set airports.SYD=Sydney",
 	"markers":                      "The distance markers, on a course whose file recorded distance, and the\nstart and finish.",
 	"markers.every":                "The distance between them, in the distance unit; auto for one that suits\nthe course's length; none for no markers.",
 	"markers.style":                "What a distance marker is: disc, the number in a disc; pin, in a small\npin; ring, in a white disc ringed in colour; dot, beside a dot.",

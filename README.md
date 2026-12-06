@@ -461,6 +461,7 @@ view:
   shadow: true           # with 3d, a flight's track on the ground under it; --shadow is the same
 legend:
   position: auto         # a corner, auto, or none; --legend is the same
+  flight-title: "{number}: {from} → {to}"   # what a flight is called; none for its file's name
 markers:
   every: auto            # distance units between distance markers, auto, or none
   style: disc            # the number in a disc, pin (a small pin), ring (a ringed disc), or dot
@@ -498,6 +499,9 @@ reference:               # every reference
 references:              # one reference, by its name
   Rhodes parkrun:
     colour: "#0077aa"
+airports:                # what a flight's title calls an airport, by its code
+  SYD: Sydney
+  BLR: Bengaluru
 ```
 
 A theme that colours its maps colours every map drawn with it; `--colour none` undoes that for
@@ -553,6 +557,23 @@ even on a map with nothing else in it.
 
 ```
 ./course map hike.fit --colour grade --title "Oia to Fira" --legend bottom-left
+```
+
+An activity from Strava is called by its title there. A flight from a flight tracker's file is
+called by its flight number and its airports, "NZ111: AKL → SYD", rather than by a file name
+such as `NZ111_42c202bf`. The airports are written by their codes unless the style's
+`airports` names them -- once, for every map drawn with the style -- so `SYD: Sydney` and
+`AKL: Auckland` make it "NZ111: Auckland → Sydney". The map's own idea of the town nearest an
+airport is no guide to the city it serves: Auckland's is Big Bay, Bangkok's Ban Khlong Nong
+Bon. `legend.flight-title` says how the title is put together, from `{number}` (or the
+callsign, for a flight with none), `{callsign}`, `{from}` and `{to}`, `{from-code}` and
+`{to-code}`, `{aircraft}` and `{registration}`; `none` calls a flight by its file's name. A
+flight whose file lacks a field the title needs is called by its file's name, and `--title`
+still names any activity as given.
+
+```
+./course map --separate --set airports.SYD=Sydney --set airports.AKL=Auckland NZ111.kml NZ112.kml
+./course map --set 'legend.flight-title={number} on {registration}' NZ111.kml
 ```
 
 ### The header

@@ -242,14 +242,8 @@ func runMap(cmd *cobra.Command, args []string) error {
 			name = fmt.Sprintf("%d activities", len(activities))
 		}
 	}
-	// Untitled, an activity is called what it is called on Strava where
-	// it has a title there, rather than by its file's name.
 	if len(mapOpts.titles) == 0 {
-		for i, a := range activities {
-			if a.Title != "" && i < len(names) {
-				names[i] = a.Title
-			}
-		}
+		untitled(names, activities, st)
 		if !mapOpts.separate || len(activities) == 1 {
 			name = names[0]
 		}

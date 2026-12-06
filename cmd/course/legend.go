@@ -1,17 +1,23 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
 	"math"
+	"regexp"
+	"slices"
+	"strings"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/math/fixed"
 
 	"github.com/wisborg/osmbase/render"
 
+	"github.com/wisborg/course"
+	"github.com/wisborg/course/mapstyle"
 	"github.com/wisborg/course/routemap"
 )
 
@@ -199,3 +205,63 @@ func activityNames(files, titles []string, separate bool) ([]string, error) {
 	}
 	return names, nil
 }
+
+// untitled names activities given no --title, over names, their files':
+// what each is called on Strava where it has a title there, and a flight
+// what its flight tracker's file says it was, as the style's flight title
+// and airports put it.
+func untitled(names []string, activities []*course.Course, st mapstyle.Style) {
+	for i, a := range activities {
+		if i >= len(names) {
+			break
+		}
+		if a.Title != "" {
+			names[i] = a.Title
+		} else if t, ok := flightTitle(a, st.Legend.FlightTitle, st.Airports); ok {
+			names[i] = t
+		}
+	}
+}
+
+// flightTitle is what c is called as a flight, by tmpl and the names
+// airports gives airports by their codes: "NZ111: Auckland → Sydney". It
+// is false for a course that is not a flight a tracker's file describes,
+// for tmpl none, and for a title a field of which the file does not give,
+// which is called by its file's name instead.
+func flightTitle(c *course.Course, tmpl string, airports map[string]string) (string, bool) {
+	fs := c.Flights
+	if len(fs) == 0 || tmpl == "none" {
+		return "", false
+	}
+	var numbers []string
+	for _, f := range fs {
+		n := cmp.Or(f.Number, f.Callsign, f.Registration)
+		if n != "" && !slices.Contains(numbers, n) {
+			numbers = append(numbers, n)
+		}
+	}
+	first, last := fs[0], fs[len(fs)-1]
+	name := func(code string) string {
+		for k, v := range airports {
+			if strings.EqualFold(k, code) {
+				return v
+			}
+		}
+		return code
+	}
+	fields := map[string]string{
+		"number": strings.Join(numbers, "/"), "callsign": first.Callsign,
+		"from": name(first.From), "to": name(last.To), "from-code": first.From, "to-code": last.To,
+		"aircraft": first.Aircraft, "registration": first.Registration,
+	}
+	ok := true
+	title := flightField.ReplaceAllStringFunc(tmpl, func(f string) string {
+		v := fields[f[1:len(f)-1]]
+		ok = ok && v != ""
+		return v
+	})
+	return title, ok
+}
+
+// flightField is a field in a flight's title, in braces.
+var flightField = regexp.MustCompile(`\{[^{}]*\}`)

@@ -11,8 +11,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/wisborg/fitactivity"
 	"github.com/wisborg/fitactivity/fittest"
 
+	"github.com/wisborg/course"
+	"github.com/wisborg/course/mapstyle"
 	"github.com/wisborg/course/routemap"
 )
 
@@ -383,5 +386,64 @@ func TestMapLegendFromItsStyle(t *testing.T) {
 	}
 	if img := draw("legend.position=top-left", "text.size=39"); !plated(img, 110, 20) {
 		t.Error("text.size=39: the legend is no larger")
+	}
+}
+
+// A flight is called by its number and its airports, by the names the
+// style gives them and otherwise their codes; a flight with no number by
+// its callsign; a file of several flights by each number, its first airport
+// and its last. A title the file has no field for is no title.
+func TestFlightTitle(t *testing.T) {
+	nz111 := fitactivity.Flight{Number: "NZ111", Callsign: "ANZ111", From: "AKL", To: "SYD", Aircraft: "Airbus A321-271NX", Registration: "ZK-NNB"}
+	rku2 := fitactivity.Flight{Callsign: "RKU2", From: "SZS", To: "IVC", Registration: "ZK-FWZ"}
+	nz112 := fitactivity.Flight{Number: "NZ112", From: "SYD", To: "AKL"}
+	airports := map[string]string{"AKL": "Auckland", "syd": "Sydney", "SZS": "Oban"}
+	tmpl := mapstyle.Default().Legend.FlightTitle
+	for _, c := range []struct {
+		flights []fitactivity.Flight
+		tmpl    string
+		want    string
+		ok      bool
+	}{
+		{[]fitactivity.Flight{nz111}, tmpl, "NZ111: Auckland → Sydney", true},
+		{[]fitactivity.Flight{rku2}, tmpl, "RKU2: Oban → IVC", true},
+		{[]fitactivity.Flight{nz111, nz112}, tmpl, "NZ111/NZ112: Auckland → Auckland", true},
+		{[]fitactivity.Flight{nz111}, "{from-code}-{to-code} on {registration}, a {aircraft}", "AKL-SYD on ZK-NNB, a Airbus A321-271NX", true},
+		{[]fitactivity.Flight{rku2}, "{number} ({aircraft})", "", false},
+		{[]fitactivity.Flight{{Number: "XX1"}}, tmpl, "", false},
+		{[]fitactivity.Flight{nz111}, "none", "", false},
+		{nil, tmpl, "", false},
+	} {
+		got, ok := flightTitle(&course.Course{Flights: c.flights}, c.tmpl, airports)
+		if ok != c.ok || ok && got != c.want {
+			t.Errorf("%v as %q: %q, %v; want %q, %v", c.flights, c.tmpl, got, ok, c.want, c.ok)
+		}
+	}
+
+	// From a Flightradar24 file, over its file's name; a Strava title, and
+	// a run's file name, as they were.
+	dir := t.TempDir()
+	kml := filepath.Join(dir, "NZ111_42c202bf.kml")
+	writeFile(t, kml, `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>NZ111/ANZ111</name>
+<description><![CDATA[<div>AKL Auckland</div><div>SYD Sydney</div><div>STD 10:00 UTC</div>]]></description>
+<Folder><Placemark><TimeStamp><when>2026-11-10T10:00:00Z</when></TimeStamp><Point><coordinates>174.79,-37.01,0</coordinates></Point></Placemark>
+<Placemark><TimeStamp><when>2026-11-10T13:00:00Z</when></TimeStamp><Point><coordinates>151.18,-33.94,0</coordinates></Point></Placemark></Folder>
+</Document></kml>`)
+	flight, err := course.Read(kml)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := mapstyle.Default()
+	st.Airports = airports
+	names := []string{"NZ111_42c202bf", "Morning Run", "run"}
+	untitled(names, []*course.Course{flight, {Title: "Morning Run"}, {}}, st)
+	if want := []string{"NZ111: Auckland → Sydney", "Morning Run", "run"}; !slices.Equal(names, want) {
+		t.Errorf("named %q; want %q", names, want)
+	}
+	st.Legend.FlightTitle = "none"
+	names = []string{"NZ111_42c202bf"}
+	if untitled(names, []*course.Course{flight}, st); names[0] != "NZ111_42c202bf" {
+		t.Errorf("with flight-title none, named %q", names[0])
 	}
 }
