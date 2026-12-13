@@ -61,9 +61,20 @@ const (
 	LevelStep = 100 * 0.3048
 
 	// minCruise is how long a level must be held to be a cruise level, and
-	// cruiseShare how high it must be, as a share of the highest held.
+	// cruiseShare how high it must be, as a share of the highest altitude
+	// reached.
 	minCruise   = 5 * time.Minute
 	cruiseShare = 0.75
+
+	// levelSnap is how far, in feet, a pressure altitude may be from a
+	// whole thousand and be at it: a tracker's altitude a hundred feet off
+	// a flight level is still the level.
+	levelSnap = 100
+
+	// descentLevelOff is how long a level below the one before must be held
+	// to be cruise when no other follows it: shorter, it is a level-off in
+	// the final descent, not a step down in cruise.
+	descentLevelOff = 15 * time.Minute
 
 	// rollWindow is how much of the start and end of a fast stretch is
 	// taken as its runway roll when there is no elevation to tell.
@@ -151,10 +162,13 @@ func Legs(c *course.Course, find Finder) ([]Leg, error) {
 	speeds := speedsOf(pts)
 	runs := fastRuns(pts, speeds)
 	legs := make([]Leg, len(runs))
+	// A file naming its flights is a flight tracker's, whose altitudes are
+	// pressure altitudes: cruise is at whole thousands of feet.
+	pressure := len(c.Flights) > 0
 	for k, r := range runs {
 		l := &legs[k]
 		l.air(pts, r)
-		l.fly(pts, r)
+		l.fly(pts, r, pressure)
 	}
 	if len(runs) == 0 {
 		return nil, nil
@@ -296,7 +310,7 @@ func (l *Leg) air(pts []course.Point, r [2]int) {
 // fly is what the leg of fast stretch r did in the air: its levels, its top
 // speed and how far it went. Between off and on where they are known, and
 // over the fast stretch otherwise.
-func (l *Leg) fly(pts []course.Point, r [2]int) {
+func (l *Leg) fly(pts []course.Point, r [2]int, pressure bool) {
 	a, b := r[0], r[1]
 	if l.HasOff && l.HasOn {
 		a, b = l.Off.Index, l.On.Index
@@ -331,50 +345,69 @@ func (l *Leg) fly(pts []course.Point, r [2]int) {
 			l.HasHighest, l.Highest = true, pts[i].Elevation
 		}
 	}
-	l.Cruise = cruise(pts[a:b])
+	l.Cruise = cruise(pts[a:b], pressure)
 }
 
 // cruise are the levels held for minCruise or longer and high enough to be
-// cruise rather than a level-off on the way up or down, in the order flown;
-// a level left briefly and come back to is one. A level is held from its
-// first fix until the first fix at another.
-func cruise(pts []course.Point) []Level {
-	var held []Level
+// cruise rather than a level-off on the way up -- at least cruiseShare of
+// the highest altitude reached -- in the order flown; a level left briefly
+// and come back to is one. A level is held from its first fix until the
+// first fix at another. Pressure altitudes, a tracker's, cruise at whole
+// thousands of feet only, a hundred feet either side of one counting as it;
+// a GPS's heights are at no such level, and any is cruise. Levels below the
+// one before at the end, held for less than descentLevelOff, are level-offs
+// in the final descent and not cruise.
+func cruise(pts []course.Point, pressure bool) []Level {
+	top, any := 0.0, false
+	for _, p := range pts {
+		if p.HasElevation && (!any || p.Elevation > top) {
+			top, any = p.Elevation, true
+		}
+	}
+	var out []Level
 	for i := 0; i < len(pts); {
 		if !pts[i].HasElevation {
 			i++
 			continue
 		}
-		lv := math.Round(pts[i].Elevation/LevelStep) * LevelStep
+		lv := levelOf(pts[i].Elevation, pressure)
 		j := i + 1
-		for j < len(pts) && (!pts[j].HasElevation || math.Round(pts[j].Elevation/LevelStep)*LevelStep == lv) {
+		for j < len(pts) && (!pts[j].HasElevation || levelOf(pts[j].Elevation, pressure) == lv) {
 			j++
 		}
 		end := pts[len(pts)-1].Elapsed
 		if j < len(pts) {
 			end = pts[j].Elapsed
 		}
-		if d := end - pts[i].Elapsed; d >= minCruise {
-			held = append(held, Level{Altitude: lv, Held: d})
-		}
+		d := end - pts[i].Elapsed
 		i = j
-	}
-	top := 0.0
-	for _, h := range held {
-		top = max(top, h.Altitude)
-	}
-	var out []Level
-	for _, h := range held {
-		if h.Altitude < cruiseShare*top {
+		alt := float64(lv) * LevelStep
+		if d < minCruise || alt < cruiseShare*top || (pressure && lv%10 != 0) {
 			continue
 		}
-		if n := len(out); n > 0 && out[n-1].Altitude == h.Altitude {
-			out[n-1].Held += h.Held
+		if n := len(out); n > 0 && out[n-1].Altitude == alt {
+			out[n-1].Held += d
 			continue
 		}
-		out = append(out, h)
+		out = append(out, Level{Altitude: alt, Held: d})
+	}
+	for n := len(out); n >= 2 && out[n-1].Altitude < out[n-2].Altitude && out[n-1].Held < descentLevelOff; n = len(out) {
+		out = out[:n-1]
 	}
 	return out
+}
+
+// levelOf is the level an elevation in metres is at, in hundreds of feet:
+// for a pressure altitude within levelSnap of a whole thousand, that
+// thousand.
+func levelOf(m float64, pressure bool) int {
+	if pressure {
+		ft := m / 0.3048
+		if k := math.Round(ft / 1000); math.Abs(ft-k*1000) <= levelSnap {
+			return int(k) * 10
+		}
+	}
+	return int(math.Round(m / LevelStep))
 }
 
 // leave is when the aircraft left the stand the course began at, before

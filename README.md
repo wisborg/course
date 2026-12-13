@@ -82,8 +82,12 @@ at that end too. JSON and YAML say which, as `from_by` and `to_by`: `out` or `in
 of that event, `runway` for the runway -- whose middle, not the fix, the airport's `source`
 and `distance_m` are then about.
 
-Cruise is every level held for five minutes or more near the top of the flight, so a step climb
-is several levels and a level-off on the way down is none. A flight tracker's altitudes are
+Cruise is every level held for five minutes or more at three quarters or more of the highest
+altitude the flight reached, so a step climb is several levels and a level-off on the way up is
+none. A flight tracker's levels are whole thousands of feet -- an altitude within a hundred feet
+of one is at it, and FL355 is not a cruise level -- while a GPS's heights may be any. A level
+below the one before at the end of the flight, held for less than a quarter of an hour, is a
+level-off in the final descent rather than a step down in cruise, and is not cruise either. A flight tracker's altitudes are
 pressure altitudes, so above 18,000 ft -- above every transition altitude -- they are written as
 flight levels; a GPS's are heights, and written as such. The top speed is over the ground, and
 one held across three reports, so a tracker's single report of 800 knots is not it.

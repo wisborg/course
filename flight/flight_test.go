@@ -2,6 +2,7 @@ package flight
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -257,7 +258,7 @@ func TestCruise_ALevelOffOnTheWayDownIsNotCruise(t *testing.T) {
 		stretch{d: 5 * time.Minute, speed: 200, bearing: 90, e0: 10668, e1: 6400, every: 30 * time.Second},
 		stretch{d: 8 * time.Minute, speed: 180, bearing: 90, e0: 6400, e1: 6400, every: 30 * time.Second},
 	)
-	got := cruise(c.Points[1:])
+	got := cruise(c.Points[1:], true)
 	if len(got) != 1 || math.Abs(got[0].Altitude-10668) > 1 {
 		t.Errorf("cruise %+v, want FL350 alone", got)
 	}
@@ -329,5 +330,59 @@ func TestRunway_MiddleIsHalfwayAlong(t *testing.T) {
 	lat, lon := Runway{Lat1: -46.9, Lon1: 168.1, Lat2: -46.898, Lon2: 168.104}.Middle()
 	if math.Abs(lat+46.899) > 1e-9 || math.Abs(lon-168.102) > 1e-9 {
 		t.Errorf("middle %v, %v; want -46.899, 168.102", lat, lon)
+	}
+}
+
+// ft is an altitude in feet as the metres a course holds.
+func ft(f float64) float64 { return f * 0.3048 }
+
+// stepped is a flight that levels off at 33,050 ft, a tracker's report a
+// little off FL330, steps up to 34,500 ft and then FL350, and comes down.
+func stepped() *course.Course {
+	return fly(10, 20,
+		stretch{d: 20 * time.Minute, speed: 150, bearing: 90, e0: 0, e1: ft(33050), every: 30 * time.Second},
+		stretch{d: 20 * time.Minute, speed: 230, bearing: 90, e0: ft(33050), e1: ft(33050), every: time.Minute},
+		stretch{d: 2 * time.Minute, speed: 230, bearing: 90, e0: ft(33050), e1: ft(34500), every: 30 * time.Second},
+		stretch{d: 10 * time.Minute, speed: 230, bearing: 90, e0: ft(34500), e1: ft(34500), every: time.Minute},
+		stretch{d: time.Minute, speed: 230, bearing: 90, e0: ft(34500), e1: ft(35000), every: 30 * time.Second},
+		stretch{d: 30 * time.Minute, speed: 230, bearing: 90, e0: ft(35000), e1: ft(35000), every: time.Minute},
+		stretch{d: 20 * time.Minute, speed: 150, bearing: 90, e0: ft(35000), e1: 0, every: 30 * time.Second},
+	)
+}
+
+func feet(levels []Level) []int {
+	var out []int
+	for _, l := range levels {
+		out = append(out, int(math.Round(l.Altitude/0.3048)))
+	}
+	return out
+}
+
+func TestCruise_ATrackersLevelsAreWholeThousands(t *testing.T) {
+	if got := feet(cruise(stepped().Points[1:], true)); !slices.Equal(got, []int{33000, 35000}) {
+		t.Errorf("cruise %v ft, want 33000 and 35000: 34,500 ft is no cruise level, and 33,050 ft is FL330", got)
+	}
+}
+
+func TestCruise_AGPSsHeightsAreAnyLevel(t *testing.T) {
+	if got := feet(cruise(stepped().Points[1:], false)); !slices.Equal(got, []int{33100, 34500, 35000}) {
+		t.Errorf("cruise %v ft, want 33100, 34500 and 35000", got)
+	}
+}
+
+// A step down held for a while is cruise; a level-off in the final descent,
+// though high enough, is not.
+func TestCruise_TheFinalDescentIsNotCruise(t *testing.T) {
+	c := fly(10, 20,
+		stretch{d: 20 * time.Minute, speed: 150, bearing: 90, e0: 0, e1: ft(39000), every: 30 * time.Second},
+		stretch{d: 30 * time.Minute, speed: 230, bearing: 90, e0: ft(39000), e1: ft(39000), every: time.Minute},
+		stretch{d: 2 * time.Minute, speed: 230, bearing: 90, e0: ft(39000), e1: ft(37000), every: 30 * time.Second},
+		stretch{d: 20 * time.Minute, speed: 230, bearing: 90, e0: ft(37000), e1: ft(37000), every: time.Minute},
+		stretch{d: 5 * time.Minute, speed: 200, bearing: 90, e0: ft(37000), e1: ft(30000), every: 30 * time.Second},
+		stretch{d: 8 * time.Minute, speed: 200, bearing: 90, e0: ft(30000), e1: ft(30000), every: time.Minute},
+		stretch{d: 20 * time.Minute, speed: 150, bearing: 90, e0: ft(30000), e1: 0, every: 30 * time.Second},
+	)
+	if got := feet(cruise(c.Points[1:], true)); !slices.Equal(got, []int{39000, 37000}) {
+		t.Errorf("cruise %v ft, want 39000 and 37000", got)
 	}
 }
