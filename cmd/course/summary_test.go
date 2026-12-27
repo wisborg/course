@@ -120,3 +120,30 @@ func TestSummaryNeed(t *testing.T) {
 		t.Error("water, which only boundaries answer, asked for tiles")
 	}
 }
+
+// The start is dated in UTC whatever zone it is held in, in the detailed
+// footer and in JSON; a plan has none.
+func TestSummaryStarted(t *testing.T) {
+	c := &course.Course{Sources: []string{"run.fit"}, Timed: true, Points: []course.Point{{Lat: 10, Lon: 20}},
+		Start: time.Date(2026, 4, 2, 7, 5, 9, 0, time.FixedZone("", 10*3600))}
+	s := &summary.Summary{Depth: locate.Country, Timed: true}
+	written := func() (string, string) {
+		var text, doc bytes.Buffer
+		writeFooter(&text, c, s, nil, units.Set{})
+		if err := (output.Document{Data: jsonSummary(c, s, nil, nil)}).Write(&doc, output.JSON); err != nil {
+			t.Fatal(err)
+		}
+		return text.String(), doc.String()
+	}
+	text, doc := written()
+	if !strings.Contains(text, "\nstarted 2026-04-01 21:05:09 UTC\n") {
+		t.Errorf("the footer has no start:\n%s", text)
+	}
+	if !strings.Contains(doc, `"started_at": "2026-04-01T21:05:09Z"`) {
+		t.Errorf("the JSON has no start:\n%s", doc)
+	}
+	c.Timed, c.Start = false, time.Time{}
+	if text, doc := written(); strings.Contains(text, "started") || strings.Contains(doc, "started_at") {
+		t.Errorf("a plan started:\n%s\n%s", text, doc)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/wisborg/fitactivity/units"
 	"github.com/wisborg/output"
@@ -213,13 +214,14 @@ func writeUnplaced(cmd *cobra.Command, c *course.Course) error {
 	}
 	out := cmd.OutOrStdout()
 	if f != output.Text {
-		doc := jsonUnplacedDoc{Sources: c.Sources, Sport: c.Sport, Title: c.Title, Description: c.Description,
+		doc := jsonUnplacedDoc{Sources: c.Sources, Sport: c.Sport, StartedAt: startedAt(c), Title: c.Title, Description: c.Description,
 			Strava: jsonStravaOf(c), Rows: []jsonRow{}, Dropped: c.Dropped, Credits: []string{}}
 		return output.Document{Data: doc}.Write(out, f)
 	}
 	writeTitle(out, c)
 	fmt.Fprintln(out, "(no positions recorded, so no places)")
 	if summaryOpts.detailed {
+		writeStarted(out, c)
 		writeStrava(out, c, u)
 	}
 	return nil
@@ -231,6 +233,7 @@ func writeUnplaced(cmd *cobra.Command, c *course.Course) error {
 type jsonUnplacedDoc struct {
 	Sources     []string    `json:"sources" yaml:"sources"`
 	Sport       string      `json:"sport,omitempty" yaml:"sport,omitempty"`
+	StartedAt   *time.Time  `json:"started_at,omitempty" yaml:"started_at,omitempty"`
 	OneLiner    string      `json:"one_liner" yaml:"one_liner"`
 	Rows        []jsonRow   `json:"rows" yaml:"rows"`
 	Title       string      `json:"title,omitempty" yaml:"title,omitempty"`

@@ -447,6 +447,7 @@ func writeFooter(w io.Writer, c *course.Course, s *summary.Summary, credits []st
 		how = fmt.Sprintf("auto, the finest within %d rows", summaryOpts.maxRows)
 	}
 	fmt.Fprintf(w, "\ndepth %s (%s); ~ is the nearest named, not a boundary or area holding the course\n", s.Depth, how)
+	writeStarted(w, c)
 	finish := []string{}
 	if s.Finish.HasElapsed {
 		finish = append(finish, clock(s.Finish.Elapsed))
@@ -468,6 +469,24 @@ func writeFooter(w io.Writer, c *course.Course, s *summary.Summary, credits []st
 	}
 }
 
+// writeStarted writes the date and time the activity started, in UTC as every
+// time of day here is, since the file does not say what the clocks where it
+// was said; and nothing for a plan.
+func writeStarted(w io.Writer, c *course.Course) {
+	if at := startedAt(c); at != nil {
+		fmt.Fprintf(w, "started %s UTC\n", at.Format("2006-01-02 15:04:05"))
+	}
+}
+
+// startedAt is when the activity started, in UTC, or nil for a plan.
+func startedAt(c *course.Course) *time.Time {
+	if !c.Timed || c.Start.IsZero() {
+		return nil
+	}
+	at := c.Start.UTC()
+	return &at
+}
+
 // clock is an elapsed time as a stopwatch shows it, truncated.
 func clock(d time.Duration) string {
 	d = d.Truncate(time.Second)
@@ -486,6 +505,7 @@ type jsonRow struct {
 type jsonDoc struct {
 	Sources     []string      `json:"sources" yaml:"sources"`
 	Sport       string        `json:"sport,omitempty" yaml:"sport,omitempty"`
+	StartedAt   *time.Time    `json:"started_at,omitempty" yaml:"started_at,omitempty"`
 	Depth       locate.Level  `json:"depth" yaml:"depth"`
 	Auto        bool          `json:"depth_auto" yaml:"depth_auto"`
 	Prefix      string        `json:"prefix,omitempty" yaml:"prefix,omitempty"`
@@ -519,7 +539,7 @@ func jsonSummary(c *course.Course, s *summary.Summary, legs []legPlace, credits 
 		}
 		return r
 	}
-	d := jsonDoc{Sources: c.Sources, Sport: c.Sport, Depth: s.Depth, Auto: s.Auto, OneLiner: s.OneLiner(),
+	d := jsonDoc{Sources: c.Sources, Sport: c.Sport, StartedAt: startedAt(c), Depth: s.Depth, Auto: s.Auto, OneLiner: s.OneLiner(),
 		Prefix: s.Prefix, Departure: s.Departure, Arrival: s.Arrival,
 		Dropped: c.Dropped, Credits: credits, Rows: []jsonRow{}}
 	for _, r := range s.Rows {
