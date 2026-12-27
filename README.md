@@ -14,9 +14,11 @@ make build
 `summary` prints one line — a chain of the places the course passed through,
 `Richmond → Kew → Putney → Fulham` — and `--detailed` the change log behind it: a row each
 time the course entered a different place, with how far in it was, and under it the date and
-time the activity started, `started 2026-04-01 21:05:09 UTC`; JSON and YAML have it as
-`started_at`. It is in UTC, since the file does not say where it was, so a morning run in
-Sydney is dated the day before.
+time the activity started, `started 2026-04-02 07:05:09 (UTC+10)`. That is by the clocks where
+it was, as the watch had them; a file that does not say -- most GPX and TCX, and a few FIT -- has
+it in UTC, `started 2026-04-01 21:05:09 UTC`, unless `--strava` finds the activity there. JSON
+and YAML have it in UTC as `started_at`, and by the clocks there as `started_at_local` where the
+file says.
 
 `--depth` is the finest level named: `country`, `region`, `city`, `locality`, `macrohood`,
 `neighbourhood`, `area` (a park, a campus, an airport) or `street`. Named water — a sea, a

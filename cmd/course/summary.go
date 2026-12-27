@@ -469,13 +469,34 @@ func writeFooter(w io.Writer, c *course.Course, s *summary.Summary, credits []st
 	}
 }
 
-// writeStarted writes the date and time the activity started, in UTC as every
-// time of day here is, since the file does not say what the clocks where it
-// was said; and nothing for a plan.
+// writeStarted writes the date and time the activity started: by the clocks
+// where it was, with how far they are from UTC, or in UTC where the file does
+// not say; and nothing for a plan.
 func writeStarted(w io.Writer, c *course.Course) {
-	if at := startedAt(c); at != nil {
-		fmt.Fprintf(w, "started %s UTC\n", at.Format("2006-01-02 15:04:05"))
+	const layout = "2006-01-02 15:04:05"
+	if at := startedAtLocal(c); at != nil {
+		fmt.Fprintf(w, "started %s (%s)\n", at.Format(layout), utcOffset(*at))
+	} else if at := startedAt(c); at != nil {
+		fmt.Fprintf(w, "started %s UTC\n", at.Format(layout))
 	}
+}
+
+// utcOffset is how far a time's zone is from UTC as people write it: UTC+10,
+// UTC-3:30, and UTC alone for none.
+func utcOffset(at time.Time) string {
+	_, seconds := at.Zone()
+	if seconds == 0 {
+		return "UTC"
+	}
+	sign, minutes := '+', seconds/60
+	if minutes < 0 {
+		sign, minutes = '-', -minutes
+	}
+	out := fmt.Sprintf("UTC%c%d", sign, minutes/60)
+	if m := minutes % 60; m != 0 {
+		out += fmt.Sprintf(":%02d", m)
+	}
+	return out
 }
 
 // startedAt is when the activity started, in UTC, or nil for a plan.
@@ -485,6 +506,20 @@ func startedAt(c *course.Course) *time.Time {
 	}
 	at := c.Start.UTC()
 	return &at
+}
+
+// startedAtLocal is when the activity started by the clocks where it was, or
+// nil for a plan and for a file that does not say what they were.
+func startedAtLocal(c *course.Course) *time.Time {
+	at := startedAt(c)
+	if at == nil || c.Track == nil {
+		return nil
+	}
+	local, ok := c.Track.LocalTime(*at)
+	if !ok {
+		return nil
+	}
+	return &local
 }
 
 // clock is an elapsed time as a stopwatch shows it, truncated.
@@ -503,25 +538,26 @@ type jsonRow struct {
 }
 
 type jsonDoc struct {
-	Sources     []string      `json:"sources" yaml:"sources"`
-	Sport       string        `json:"sport,omitempty" yaml:"sport,omitempty"`
-	StartedAt   *time.Time    `json:"started_at,omitempty" yaml:"started_at,omitempty"`
-	Depth       locate.Level  `json:"depth" yaml:"depth"`
-	Auto        bool          `json:"depth_auto" yaml:"depth_auto"`
-	Prefix      string        `json:"prefix,omitempty" yaml:"prefix,omitempty"`
-	Departure   *locate.Match `json:"departure,omitempty" yaml:"departure,omitempty"`
-	Arrival     *locate.Match `json:"arrival,omitempty" yaml:"arrival,omitempty"`
-	OneLiner    string        `json:"one_liner" yaml:"one_liner"`
-	Rows        []jsonRow     `json:"rows" yaml:"rows"`
-	Finish      *jsonRow      `json:"finish,omitempty" yaml:"finish,omitempty"`
-	Flights     []jsonLeg     `json:"flights,omitempty" yaml:"flights,omitempty"`
-	Title       string        `json:"title,omitempty" yaml:"title,omitempty"`
-	Description string        `json:"description,omitempty" yaml:"description,omitempty"`
-	Strava      *jsonStrava   `json:"strava,omitempty" yaml:"strava,omitempty"`
-	Weather     *jsonWeather  `json:"weather,omitempty" yaml:"weather,omitempty"`
-	Pauses      *jsonPauses   `json:"pauses,omitempty" yaml:"pauses,omitempty"`
-	Dropped     int           `json:"rogue_fixes_left_out" yaml:"rogue_fixes_left_out"`
-	Credits     []string      `json:"credits" yaml:"credits"`
+	Sources      []string      `json:"sources" yaml:"sources"`
+	Sport        string        `json:"sport,omitempty" yaml:"sport,omitempty"`
+	StartedAt    *time.Time    `json:"started_at,omitempty" yaml:"started_at,omitempty"`
+	StartedLocal *time.Time    `json:"started_at_local,omitempty" yaml:"started_at_local,omitempty"`
+	Depth        locate.Level  `json:"depth" yaml:"depth"`
+	Auto         bool          `json:"depth_auto" yaml:"depth_auto"`
+	Prefix       string        `json:"prefix,omitempty" yaml:"prefix,omitempty"`
+	Departure    *locate.Match `json:"departure,omitempty" yaml:"departure,omitempty"`
+	Arrival      *locate.Match `json:"arrival,omitempty" yaml:"arrival,omitempty"`
+	OneLiner     string        `json:"one_liner" yaml:"one_liner"`
+	Rows         []jsonRow     `json:"rows" yaml:"rows"`
+	Finish       *jsonRow      `json:"finish,omitempty" yaml:"finish,omitempty"`
+	Flights      []jsonLeg     `json:"flights,omitempty" yaml:"flights,omitempty"`
+	Title        string        `json:"title,omitempty" yaml:"title,omitempty"`
+	Description  string        `json:"description,omitempty" yaml:"description,omitempty"`
+	Strava       *jsonStrava   `json:"strava,omitempty" yaml:"strava,omitempty"`
+	Weather      *jsonWeather  `json:"weather,omitempty" yaml:"weather,omitempty"`
+	Pauses       *jsonPauses   `json:"pauses,omitempty" yaml:"pauses,omitempty"`
+	Dropped      int           `json:"rogue_fixes_left_out" yaml:"rogue_fixes_left_out"`
+	Credits      []string      `json:"credits" yaml:"credits"`
 }
 
 // jsonSummary is the summary for JSON and YAML. A time or a distance the
@@ -539,7 +575,7 @@ func jsonSummary(c *course.Course, s *summary.Summary, legs []legPlace, credits 
 		}
 		return r
 	}
-	d := jsonDoc{Sources: c.Sources, Sport: c.Sport, StartedAt: startedAt(c), Depth: s.Depth, Auto: s.Auto, OneLiner: s.OneLiner(),
+	d := jsonDoc{Sources: c.Sources, Sport: c.Sport, StartedAt: startedAt(c), StartedLocal: startedAtLocal(c), Depth: s.Depth, Auto: s.Auto, OneLiner: s.OneLiner(),
 		Prefix: s.Prefix, Departure: s.Departure, Arrival: s.Arrival,
 		Dropped: c.Dropped, Credits: credits, Rows: []jsonRow{}}
 	for _, r := range s.Rows {

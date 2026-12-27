@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wisborg/fitactivity"
 	"github.com/wisborg/fitactivity/units"
 	"github.com/wisborg/osmbase/locate"
 	"github.com/wisborg/output"
@@ -142,6 +143,32 @@ func TestSummaryStarted(t *testing.T) {
 	if !strings.Contains(doc, `"started_at": "2026-04-01T21:05:09Z"`) {
 		t.Errorf("the JSON has no start:\n%s", doc)
 	}
+	if strings.Contains(doc, "started_at_local") {
+		t.Errorf("a local start from a file that has none:\n%s", doc)
+	}
+
+	// A file that says what the clocks were is dated by them, and keeps its
+	// start in UTC beside it.
+	c.Track = &fitactivity.Track{HasUTCOffset: true}
+	for _, z := range []struct {
+		offset      time.Duration
+		text, local string
+	}{
+		{10 * time.Hour, "2026-04-02 07:05:09 (UTC+10)", "2026-04-02T07:05:09+10:00"},
+		{5*time.Hour + 45*time.Minute, "2026-04-02 02:50:09 (UTC+5:45)", "2026-04-02T02:50:09+05:45"},
+		{-3*time.Hour - 30*time.Minute, "2026-04-01 17:35:09 (UTC-3:30)", "2026-04-01T17:35:09-03:30"},
+		{0, "2026-04-01 21:05:09 (UTC)", "2026-04-01T21:05:09Z"},
+	} {
+		c.Track.UTCOffset = z.offset
+		text, doc := written()
+		if !strings.Contains(text, "\nstarted "+z.text+"\n") {
+			t.Errorf("%v: the footer lacks %q:\n%s", z.offset, z.text, text)
+		}
+		if !strings.Contains(doc, `"started_at_local": "`+z.local+`"`) || !strings.Contains(doc, `"started_at": "2026-04-01T21:05:09Z"`) {
+			t.Errorf("%v: the JSON lacks %q or the start in UTC:\n%s", z.offset, z.local, doc)
+		}
+	}
+
 	c.Timed, c.Start = false, time.Time{}
 	if text, doc := written(); strings.Contains(text, "started") || strings.Contains(doc, "started_at") {
 		t.Errorf("a plan started:\n%s\n%s", text, doc)
