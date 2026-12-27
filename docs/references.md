@@ -80,6 +80,16 @@ reason: to rule a reference out without reading its file. With a few hundred ref
 the matcher reads bounds and lengths from the manifests and opens only the ones that could
 match.
 
+### Tags
+
+A reference's tags are in its manifest, as `"tags": ["parkrun"]`, and the tags there are in a
+`tags.json` beside the references' directories. The list is kept apart so that a tag has to be
+created before it is used: made on first use, one mistyped would be a second tag, and the
+references under it missing from the first without anything saying so. For the same reason tags
+are compared as references' directory names are, without case, spaces or punctuation.
+Deleting a tag takes it off the references first and out of `tags.json` last, so one
+interrupted can be run again.
+
 ### Where the store lives
 
 **Decided:** references are yours, not a cache: they go under the user configuration

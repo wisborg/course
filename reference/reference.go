@@ -35,6 +35,8 @@ import (
 type Manifest struct {
 	Name    string   `json:"name"`
 	Aliases []string `json:"aliases,omitempty"`
+	// Tags are what the reference is sorted by, each one of Store.Tags.
+	Tags []string `json:"tags,omitempty"`
 	// Source is the stored file's name in the reference's directory.
 	Source string `json:"source"`
 	// Crop is which part of the file is the course; nil is all of it.
@@ -361,16 +363,19 @@ func summarise(c *course.Course) *Summary {
 	return s
 }
 
-func (m Manifest) write() error {
-	data, err := json.MarshalIndent(m, "", "  ")
+func (m Manifest) write() error { return writeJSON(filepath.Join(m.dir, manifestFile), m) }
+
+// writeJSON writes v to path whole or not at all.
+func writeJSON(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(m.dir, manifestFile+".tmp")
+	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(m.dir, manifestFile))
+	return os.Rename(tmp, path)
 }
 
 func copyFile(from, to string) error {

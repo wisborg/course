@@ -30,13 +30,15 @@ every week, a standard loop, an organiser's official course.
 Each is stored by name as the file it came from, unchanged, and optionally
 only part of it -- the parkrun out of a run that also had a warm-up and a
 cool-down -- with --from and --to (times into it, as 7m30s) or --from-km and
---to-km. "course map --reference NAME" draws it.
+--to-km. "course map --reference NAME" draws it. Tags, kept by "course
+reference tag", sort them once there are many.
 
 They are kept in your configuration directory, and nowhere else.`,
 }
 
 var addOpts struct {
 	aliases      []string
+	tags         []string
 	from, to     time.Duration
 	fromKM, toKM float64
 	note         string
@@ -74,9 +76,17 @@ average, and said so.`,
 		if err != nil {
 			return err
 		}
+		// Before anything is stored, so a mistyped tag stores nothing.
+		tags, err := s.FindTags(addOpts.tags...)
+		if err != nil {
+			return err
+		}
 		if len(args) > 2 {
 			m, avg, err := s.AddAverage(args[0], args[1:], addOpts.aliases, crop, addOpts.note, match.Options{})
 			if err != nil {
+				return err
+			}
+			if err := tagAdded(s, m, tags); err != nil {
 				return err
 			}
 			used, width := 0, 0
@@ -102,9 +112,23 @@ average, and said so.`,
 		if err != nil {
 			return err
 		}
+		if err := tagAdded(s, m, tags); err != nil {
+			return err
+		}
 		fmt.Fprintf(cmd.OutOrStdout(), "stored %q, %s%s, in %s\n", m.Name, distance(m.Summary.LengthM, u), loopText(m.Summary), s.Dir)
 		return nil
 	},
+}
+
+// tagAdded gives a reference just stored its tags.
+func tagAdded(s reference.Store, m reference.Manifest, tags []string) error {
+	if len(tags) == 0 {
+		return nil
+	}
+	if _, err := s.Tag(m.Name, tags...); err != nil {
+		return fmt.Errorf("stored %q, but could not tag it: %w", m.Name, err)
+	}
+	return nil
 }
 
 // cropFlags is the crop --from/--to or --from-km/--to-km ask for, or nil.
@@ -124,16 +148,20 @@ func cropFlags() (*reference.Crop, error) {
 
 var listFormat = formatFlag{Format: output.Text}
 
+var listTags []string
+
 var referenceList = &cobra.Command{
 	Use:   "list",
 	Short: "List the stored references",
-	Args:  cobra.NoArgs,
+	Long: `List the stored references, or with --tag only those that have a tag; given
+several times, those that have every one of them.`,
+	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		s, err := openReferences()
 		if err != nil {
 			return err
 		}
-		all, err := s.List()
+		all, err := s.Tagged(listTags...)
 		if err != nil {
 			return err
 		}
@@ -142,11 +170,15 @@ var referenceList = &cobra.Command{
 			return err
 		}
 		if len(all) == 0 && listFormat.Format == output.Text {
+			if len(listTags) > 0 {
+				fmt.Fprintf(cmd.OutOrStdout(), "no references tagged %s\n", strings.Join(listTags, " and "))
+				return nil
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "no references in %s; add one with \"course reference add NAME FILE\"\n", s.Dir)
 			return nil
 		}
 		t := table.New(
-			table.Column{Header: "name"}, table.Column{Header: "also"},
+			table.Column{Header: "name"}, table.Column{Header: "also"}, table.Column{Header: "tags"},
 			table.Column{Header: u.Distance.Name, Align: table.Right, Format: "%.2f"},
 			table.Column{Header: "loop"}, table.Column{Header: "added"}, table.Column{Header: "note"},
 		)
@@ -158,7 +190,7 @@ var referenceList = &cobra.Command{
 					loop = "loop"
 				}
 			}
-			t.MustAppend(m.Name, strings.Join(m.Aliases, ", "), length, loop, m.Added, m.Note)
+			t.MustAppend(m.Name, strings.Join(m.Aliases, ", "), strings.Join(m.Tags, ", "), length, loop, m.Added, m.Note)
 		}
 		if all == nil {
 			all = []reference.Manifest{}
@@ -196,6 +228,9 @@ func writeManifest(w io.Writer, m reference.Manifest, u units.Set) {
 	fmt.Fprintf(w, "%-8s %s\n", "name", m.Name)
 	if len(m.Aliases) > 0 {
 		fmt.Fprintf(w, "%-8s %s\n", "also", strings.Join(m.Aliases, ", "))
+	}
+	if len(m.Tags) > 0 {
+		fmt.Fprintf(w, "%-8s %s\n", "tags", strings.Join(m.Tags, ", "))
 	}
 	if m.Summary != nil {
 		fmt.Fprintf(w, "%-8s %s%s\n", "course", distance(m.Summary.LengthM, u), loopText(m.Summary))
@@ -278,6 +313,7 @@ func init() {
 	referenceCmd.PersistentFlags().StringVar(&referencesDir, "references", "", "the directory references are kept in (default: course/references in your configuration directory)")
 	f := referenceAdd.Flags()
 	f.StringArrayVar(&addOpts.aliases, "alias", nil, "another name to find it by; repeat for several")
+	f.StringArrayVar(&addOpts.tags, "tag", nil, "a tag to give it, one that exists (see \"course reference tag\"); repeat for several")
 	f.DurationVar(&addOpts.from, "from", 0, "only the part of the file from this long into it, e.g. 7m30s")
 	f.DurationVar(&addOpts.to, "to", 0, "only the part of the file up to this long into it")
 	f.Float64Var(&addOpts.fromKM, "from-km", 0, "only the part of the file from this many kilometres into it")
@@ -286,6 +322,7 @@ func init() {
 	for _, c := range []*cobra.Command{referenceList, referenceShow} {
 		c.Flags().Var(&listFormat, "format", "output format: text, csv, json or yaml")
 	}
+	referenceList.Flags().StringArrayVar(&listTags, "tag", nil, "only the references that have this tag; repeat for those that have all of several")
 	referenceCmd.AddCommand(referenceAdd, referenceList, referenceShow, referenceRemove)
 	root.AddCommand(referenceCmd)
 }

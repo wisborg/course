@@ -731,6 +731,23 @@ A stored reference is the original file, unchanged, with a note of which part of
 course -- `--from`/`--to` in time, or `--from-km`/`--to-km` -- kept under `course/references`
 in your configuration directory (`--references` for elsewhere).
 
+Tags sort them once there are many:
+
+```
+./course reference tag create parkrun
+./course reference tag add rhodes parkrun
+./course reference list --tag parkrun
+./course reference tag list
+./course reference tag remove rhodes parkrun
+./course reference tag delete parkrun
+```
+
+A tag has to be created before a reference can have it, so a mistyped one is refused rather
+than becoming a second tag; `Hill reps` and `hill-reps` are the same tag. `reference add` takes
+`--tag` too. Several `--tag` to `reference list` list the references that have all of them.
+Deleting a tag that references have lists them and asks first (`--yes` answers in advance), then
+takes it off them; the references are kept.
+
 Given several runs of one course, `reference add` stores their average, which is a better
 line than any one of them and, with times, the pace of a typical run to `--compare` against:
 
