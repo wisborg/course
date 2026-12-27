@@ -123,8 +123,9 @@ type statLine struct{ caption, value string }
 
 // statsOf are the stats names asks for over c, in the order given. "auto"
 // is autoStats, of which those the course lacks are left out; a stat named
-// that the course lacks is an error, as --colour's are.
-func statsOf(names []string, c *course.Course, u units.Set, src statSources) ([]statLine, error) {
+// that the course lacks is an error, as --colour's are, unless there is a
+// lacks to tell of it instead.
+func statsOf(names []string, c *course.Course, u units.Set, src statSources, lacks func(string)) ([]statLine, error) {
 	var out []statLine
 	for _, name := range names {
 		auto := name == "auto"
@@ -140,6 +141,10 @@ func statsOf(names []string, c *course.Course, u units.Set, src statSources) ([]
 			v, has := s.value(c, u, src)
 			if !has {
 				if auto {
+					continue
+				}
+				if lacks != nil {
+					lacks(w)
 					continue
 				}
 				return nil, fmt.Errorf("--stats %s: the course records nothing to work it out from", w)

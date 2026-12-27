@@ -28,7 +28,8 @@ var mapStyleCmd = &cobra.Command{
 	Short: "Print the style a map would be drawn in, every setting with a comment",
 	Long: `style prints, as YAML, the style course map draws in with the same --style,
 --set and the flags that are settings of it -- --palette, --width, --height,
---units, --unit, --legend, --colour, --grade-cap, --power-source and --temperature-source: the built-in defaults, then the file's settings over
+--units, --unit, --stats, --weather, --legend, --colour, --grade-cap,
+--power-source and --temperature-source: the built-in defaults, then the file's settings over
 them, then the command line's. Every setting is there, with a comment saying
 what it takes, so
 
@@ -60,7 +61,7 @@ func init() {
 
 // buildStyle is the style the flags make: the defaults, the --style file
 // over them, then the command line -- --palette, --width, --height,
-// --units, --unit, --legend, --colour, --grade-cap and --power-source, which
+// --units, --unit, --stats, --weather, --legend, --colour, --grade-cap and --power-source, which
 // are the same as --set palette=... and so on, and then every --set in turn
 // -- and checked.
 func buildStyle(cmd *cobra.Command) (mapstyle.Style, error) {
@@ -101,6 +102,15 @@ func buildStyle(cmd *cobra.Command) (mapstyle.Style, error) {
 		default:
 			return st, fmt.Errorf("--unit %s: %q is not a quantity with units; use distance, elevation, speed, pace or temperature", e, q)
 		}
+	}
+	if cmd.Flags().Changed("stats") {
+		st.Header.Stats = mapOpts.stats
+		if len(mapOpts.stats) == 1 && mapOpts.stats[0] == "none" {
+			st.Header.Stats = []string{}
+		}
+	}
+	if cmd.Flags().Changed("weather") {
+		st.Header.Weather = mapOpts.weather
 	}
 	if cmd.Flags().Changed("legend") {
 		st.Legend.Position = mapOpts.legend

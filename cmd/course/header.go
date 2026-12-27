@@ -19,6 +19,7 @@ import (
 	"github.com/wisborg/osmbase/render"
 
 	"github.com/wisborg/course"
+	"github.com/wisborg/course/mapstyle"
 )
 
 // header is what a map's header band says, each part only when asked
@@ -47,21 +48,29 @@ func (h header) empty() bool {
 	return h.title == "" && h.subtitle == "" && len(h.stats) == 0 && h.weather == nil
 }
 
-// mapHeader is the header the flags ask for over c, named name: the
+// mapHeader is the header the flags and the style's own ask for over c,
+// named name. A stat named by --stats that c lacks is an error; one named by
+// a style, made for every map, is left out and said so on errw. The
 // weather is fetched here, and what was sent, and its credit, said on
 // errw, as summary does.
-func mapHeader(cmd *cobra.Command, c *course.Course, name string, u units.Set, src statSources, dark bool, errw io.Writer) (header, error) {
+func mapHeader(cmd *cobra.Command, c *course.Course, name string, style mapstyle.Header, u units.Set, src statSources, dark bool, errw io.Writer) (header, error) {
 	h := header{title: mapOpts.mapTitle, subtitle: mapOpts.mapSubtitle, dark: dark}
 	if h.title == "auto" {
 		h.title = name
 	}
-	if len(mapOpts.stats) > 0 {
+	if len(style.Stats) > 0 {
+		var lacks func(string)
+		if !cmd.Flags().Changed("stats") {
+			lacks = func(stat string) {
+				fmt.Fprintf(errw, "course: the style's header has %s, which the course records nothing to work out from; left out\n", stat)
+			}
+		}
 		var err error
-		if h.stats, err = statsOf(mapOpts.stats, c, u, src); err != nil {
+		if h.stats, err = statsOf(style.Stats, c, u, src, lacks); err != nil {
 			return header{}, err
 		}
 	}
-	if !mapOpts.weather {
+	if !style.Weather {
 		return h, nil
 	}
 	var p cw.Plan

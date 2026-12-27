@@ -48,6 +48,8 @@ type Style struct {
 	Map Map `yaml:"map"`
 	// View is where the map is seen from.
 	View View `yaml:"view"`
+	// Header is the band above the map.
+	Header Header `yaml:"header"`
 	// Legend is the legend saying what each line or colour is.
 	Legend Legend `yaml:"legend"`
 	// Markers are the course's distance markers.
@@ -151,6 +153,22 @@ type View struct {
 
 // ViewModes are the values View.Mode takes.
 var ViewModes = []string{"flat", "3d"}
+
+// Header is what the band above the map shows of any activity. Its title
+// and subtitle are one map's, and so not a style's.
+type Header struct {
+	// Stats are numbers from the activity, of HeaderStats, in the order
+	// drawn; empty for none.
+	Stats []string `yaml:"stats"`
+	// Weather shows the weather the activity was done in. Off unless asked
+	// for, because fetching it tells another host where and when the
+	// activity was.
+	Weather bool `yaml:"weather"`
+}
+
+// HeaderStats are the values Header.Stats takes: auto for those that suit
+// the activity, of which the ones it lacks are left out.
+var HeaderStats = []string{"auto", "distance", "time", "moving-time", "pace", "speed", "ascent", "descent", "heart-rate", "max-heart-rate", "power", "cadence", "temperature"}
 
 // Legend is the legend saying what each line or colour is.
 type Legend struct {
@@ -271,6 +289,7 @@ func Default() Style {
 		Text:       Text{Size: 13},
 		Map:        Map{LabelSize: "auto", Contours: true},
 		View:       View{Mode: "flat", Heading: "auto", Pitch: 35, FOV: 40, Exaggeration: 1, Shadow: true},
+		Header:     Header{Stats: []string{}},
 		Legend:     Legend{Position: "auto", FlightTitle: "{number}: {from} → {to}"},
 		Markers:    Markers{Every: "auto", Style: "disc", Ends: "pin"},
 		Colouring:  Colouring{By: "none", GradeCap: 15, PowerSource: "auto", TemperatureSource: "auto", Width: 3},
@@ -326,6 +345,8 @@ func plain(err error) error {
 		" in type mapstyle.Text", "; text has "+strings.Join(groupKeys["text"], ", "),
 		" in type mapstyle.Units", "; units has "+strings.Join(groupKeys["units"], ", "),
 		" in type mapstyle.Map", "; map has "+strings.Join(groupKeys["map"], ", "),
+		" in type mapstyle.Header", "; header has "+strings.Join(groupKeys["header"], ", "),
+		" into []string", "; give a list, such as [a, b]",
 		" in type mapstyle.Legend", "; legend has "+strings.Join(groupKeys["legend"], ", "),
 		" in type mapstyle.Markers", "; markers has "+strings.Join(groupKeys["markers"], ", "),
 	).Replace(err.Error())
@@ -405,7 +426,7 @@ func (s *Style) Set(setting string) error {
 	}
 	var out Style
 	if err := decodeKnown(&root, &out); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+		return fmt.Errorf("%s: %w", path, plain(err))
 	}
 	*s = out
 	return nil
@@ -419,7 +440,7 @@ var airportCode = regexp.MustCompile(`^[A-Za-z0-9]{3,4}$`)
 var bareColour = regexp.MustCompile(`(^|[\[,\s])(#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?)\b`)
 
 var (
-	topKeys  = []string{"palette", "width", "height", "units", "text", "map", "view", "legend", "markers", "colouring", "course", "activities", "reference", "references", "airports"}
+	topKeys  = []string{"palette", "width", "height", "units", "text", "map", "view", "header", "legend", "markers", "colouring", "course", "activities", "reference", "references", "airports"}
 	lineKeys = []string{"colour", "colours", "width", "opacity", "style", "halo", "beside"}
 	// groupKeys are the settings of each group that is not a line.
 	groupKeys = map[string][]string{
@@ -427,6 +448,7 @@ var (
 		"text":      {"size"},
 		"map":       {"label-size", "terrain", "contours"},
 		"view":      {"mode", "heading", "pitch", "fov", "exaggeration", "shadow"},
+		"header":    {"stats", "weather"},
 		"legend":    {"position", "flight-title"},
 		"markers":   {"every", "style", "ends"},
 		"colouring": {"by", "grade-cap", "power-source", "temperature-source", "width"},
@@ -449,7 +471,7 @@ func checkPath(keys []string) error {
 			return fmt.Errorf("%s is one setting, not a group of them", keys[0])
 		}
 		return nil
-	case "units", "text", "map", "view", "legend", "markers", "colouring":
+	case "units", "text", "map", "view", "header", "legend", "markers", "colouring":
 		group := groupKeys[keys[0]]
 		if len(keys) > 2 || len(keys) == 2 && !slices.Contains(group, keys[1]) {
 			return fmt.Errorf("no such setting %q; %s has %s", strings.Join(keys[1:], "."), keys[0], strings.Join(group, ", "))
@@ -557,6 +579,11 @@ func (s Style) Validate() error {
 	}
 	if !slices.Contains(EndStyles, s.Markers.Ends) {
 		return fmt.Errorf("markers.ends: %q is not one; use %s", s.Markers.Ends, strings.Join(EndStyles, ", "))
+	}
+	for _, name := range s.Header.Stats {
+		if !slices.Contains(HeaderStats, name) {
+			return fmt.Errorf("header.stats: %q is not one; use %s, or an empty list for none", name, strings.Join(HeaderStats, ", "))
+		}
 	}
 	if !slices.Contains(LegendPositions, s.Legend.Position) {
 		return fmt.Errorf("legend.position: %q is not one; use %s", s.Legend.Position, strings.Join(LegendPositions, ", "))
@@ -792,6 +819,9 @@ var descriptions = map[string]string{
 	"view.fov":                     "With 3d, the camera's vertical field of view, in degrees; wider takes in\nmore and draws the ground near the camera larger than the distance.",
 	"view.exaggeration":            "With 3d, how many times their height hills are drawn; 1 is true to life.",
 	"view.shadow":                  "With 3d, draw a flight's track on the ground under it, thin and grey, where\nthe flight itself is drawn at its height: it says which place the flight\nwas over. --shadow is the same as setting it.",
+	"header":                       "The band above the map, drawn when there is something to go in it. Its title\nand subtitle are one map's: --map-title and --map-subtitle.",
+	"header.stats":                 "Numbers from the activity, in the order given, such as [auto, power]: auto\n(distance, time, pace on foot or speed otherwise, ascent and heart rate),\ndistance, time, moving-time, pace, speed, ascent, descent, heart-rate,\nmax-heart-rate, power, cadence, temperature; [] for none. One an activity\nlacks is left out. --stats is the same as setting it.",
+	"header.weather":               "true: the weather the activity was done in. NOTE that every map drawn with\nit on sends the activity's area and hours to open-meteo.com, once for each\nactivity. --weather is the same as setting it, and --weather=false leaves\nit out of one map.",
 	"legend":                       "The legend saying what each line or colour is.",
 	"legend.position":              "top-left, top-right, bottom-left or bottom-right; auto for whichever covers\nleast of the course; none for no legend. --legend is the same as setting it.",
 	"legend.flight-title":          "What a flight is called with no --title, from its flight tracker's file:\n{number}, {callsign}, {from}, {to} (the airports, by the names airports\ngives them, or their codes), {from-code}, {to-code}, {aircraft},\n{registration}; none for the file's name.",

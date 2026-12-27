@@ -463,6 +463,9 @@ view:
   heading: auto          # with 3d, degrees from north, or auto; --heading is the same
   pitch: 35              # with 3d, degrees below the horizontal, 10 to 90
   shadow: true           # with 3d, a flight's track on the ground under it; --shadow is the same
+header:                  # the band above the map; --stats and --weather are the same
+  stats: [auto, power]   # numbers from the activity, [] for none
+  weather: false         # true sends each activity's area and hours to Open-Meteo
 legend:
   position: auto         # a corner, auto, or none; --legend is the same
   flight-title: "{number}: {from} → {to}"   # what a flight is called; none for its file's name
@@ -601,6 +604,21 @@ icon of the most significant weather met -- clear, partly cloudy, overcast, fog,
 snow or a thunderstorm, by day or night -- with the temperatures, the wind and the dew point, as
 `summary --weather` says them, and the data's credit. **Fetching it sends the course's area and
 hours to Open-Meteo**, once, as summary's does.
+
+A style's `header` can hold the numbers and the weather, for every map drawn with it:
+
+```yaml
+header:
+  stats: [auto, power]
+  weather: true
+```
+
+`--stats` replaces the style's numbers for one map, and `--stats none` leaves them out;
+`--weather=false` leaves out the weather, and sends nothing. A number the style names that an
+activity lacks -- power, on a run without it -- is left out and said so, where one `--stats`
+names is refused. With `weather: true` every map drawn with the style sends its activity's area
+and hours to Open-Meteo without being asked to on the command line, so look for it in a style
+somebody else made. The titles belong to one map and are flags only.
 
 ### Colouring by a metric along the course
 

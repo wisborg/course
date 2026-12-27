@@ -154,6 +154,7 @@ func TestValidate(t *testing.T) {
 		{"width=63", "width: 63 pixels is too small"},
 		{"colouring.by=stride", "colouring.by: \"stride\" is not one"},
 		{"text.size=0", "text.size"},
+		{"header.stats=[auto, vo2max]", "header.stats: \"vo2max\" is not one"},
 		{"map.label-size=big", "map.label-size"},
 		{"map.label-size=-3", "map.label-size"},
 		{"legend.position=middle", "legend.position"},
@@ -212,7 +213,7 @@ func TestWrite(t *testing.T) {
 	}
 	out := b.String()
 	for _, want := range []string{
-		"palette: light", "size: 13", "label-size: auto", "position: auto", "every: auto", "halo: auto", "by: none", "grade-cap: 15", "power-source: auto", "width: 1600", "height: 1000", "# The picture's width in pixels", "colours: []", "width: 2.25", "style: dashed", "beside: true", "# true: a reference drawn whole is drawn beside the course",
+		"palette: light", "size: 13", "label-size: auto", "position: auto", "stats: []", "weather: false", "every: auto", "halo: auto", "by: none", "grade-cap: 15", "power-source: auto", "width: 1600", "height: 1000", "# The picture's width in pixels", "colours: []", "width: 2.25", "style: dashed", "beside: true", "# true: a reference drawn whole is drawn beside the course",
 		"# A hex colour", "# solid, dashed or dotted.", "colour: auto # light palette: #1b1b1b",
 		"Loop:", "width: 6",
 		"flight-title: '{number}: {from} → {to}'", "airports:", "SYD: Sydney", "# The names a flight's title calls airports by",
@@ -317,5 +318,26 @@ func TestSetText(t *testing.T) {
 	}
 	if err := s.Set("airports.SYD.name=Sydney"); err == nil || !strings.Contains(err.Error(), "airports.SYD=Sydney") {
 		t.Errorf("an airport's name as a group: %v", err)
+	}
+}
+
+// The header shows nothing until asked; its stats are a list, replaced
+// whole, and anything else is refused in a style's terms.
+func TestHeader(t *testing.T) {
+	s := Default()
+	if len(s.Header.Stats) != 0 || s.Header.Weather {
+		t.Errorf("default header %+v", s.Header)
+	}
+	if err := s.Read(strings.NewReader("header:\n  stats: [auto, power]\n  weather: true\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Set("header.stats=[time]"); err != nil || len(s.Header.Stats) != 1 || s.Header.Stats[0] != "time" || !s.Header.Weather {
+		t.Errorf("after --set: %+v, %v", s.Header, err)
+	}
+	if err := s.Set("header.stats=auto"); err == nil || !strings.Contains(err.Error(), "give a list") {
+		t.Errorf("stats not a list: %v", err)
+	}
+	if err := s.Set("header.title=x"); err == nil || !strings.Contains(err.Error(), "header has stats, weather") {
+		t.Errorf("a title in the header: %v", err)
 	}
 }

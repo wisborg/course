@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/color"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	fw "github.com/wisborg/fitactivity/weather"
 
 	"github.com/wisborg/course"
+	"github.com/wisborg/course/mapstyle"
 )
 
 // Every value here is invented: a run north from 10°N 20°E.
@@ -43,7 +45,7 @@ func paused() *course.Course {
 func TestStatsOf(t *testing.T) {
 	c := paused()
 	m, _ := units.Of(units.Metric)
-	got, err := statsOf([]string{"auto", "moving-time", "max-heart-rate"}, c, m, statSources{})
+	got, err := statsOf([]string{"auto", "moving-time", "max-heart-rate"}, c, m, statSources{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,14 +59,14 @@ func TestStatsOf(t *testing.T) {
 			t.Errorf("%d: %v, want %v", i, got[i], want[i])
 		}
 	}
-	if _, err := statsOf([]string{"power"}, c, m, statSources{}); err == nil || !strings.Contains(err.Error(), "nothing to work it out from") {
+	if _, err := statsOf([]string{"power"}, c, m, statSources{}, nil); err == nil || !strings.Contains(err.Error(), "nothing to work it out from") {
 		t.Errorf("power without power: %v", err)
 	}
-	if _, err := statsOf([]string{"vo2max"}, c, m, statSources{}); err == nil || !strings.Contains(err.Error(), "is not one of auto") {
+	if _, err := statsOf([]string{"vo2max"}, c, m, statSources{}, nil); err == nil || !strings.Contains(err.Error(), "is not one of auto") {
 		t.Errorf("an unknown stat: %v", err)
 	}
 	c.Sport = "cycling"
-	if got, _ := statsOf([]string{"auto"}, c, m, statSources{}); got[2].caption != "speed" || got[2].value != "11 km/h" {
+	if got, _ := statsOf([]string{"auto"}, c, m, statSources{}, nil); got[2].caption != "speed" || got[2].value != "11 km/h" {
 		t.Errorf("a ride's auto: %v", got)
 	}
 }
@@ -105,13 +107,69 @@ func TestHeaderLayout(t *testing.T) {
 // Asked for on a planned route, the weather is said to be impossible, not
 // fetched.
 func TestMapHeader_PlannedRoute(t *testing.T) {
-	defer func(w bool, s []string) { mapOpts.weather, mapOpts.stats = w, s }(mapOpts.weather, mapOpts.stats)
-	mapOpts.weather, mapOpts.stats = true, nil
 	m, _ := units.Of(units.Metric)
 	var errs bytes.Buffer
 	c := &course.Course{Points: []course.Point{{Lat: 10, Lon: 20}, {Lat: 10.01, Lon: 20}}}
-	h, err := mapHeader(&cobra.Command{}, c, "route", m, statSources{}, false, &errs)
+	h, err := mapHeader(&cobra.Command{}, c, "route", mapstyle.Header{Weather: true}, m, statSources{}, false, &errs)
 	if err != nil || h.weather != nil || !strings.Contains(errs.String(), "a planned route has no times") {
 		t.Errorf("header %+v, %v, %q", h, err, errs.String())
+	}
+}
+
+// A style takes the stats there are, and no others.
+func TestHeaderStatsAreTheStats(t *testing.T) {
+	if got, want := strings.Join(mapstyle.HeaderStats, ", "), "auto, "+statNames(); got != want {
+		t.Errorf("a style's header takes %s; the stats are %s", got, want)
+	}
+}
+
+// The style's stats and weather are in the header with no flag; a flag is
+// over the style, and undoes it; and a stat a style names that the course
+// lacks is left out and said, where one --stats names is refused.
+func TestMapHeaderFromItsStyle(t *testing.T) {
+	defer func(f func() bool) { stdinAnswerable = f }(stdinAnswerable)
+	stdinAnswerable = func() bool { return false }
+	resetFlags(t, mapCmd)
+	t.Cleanup(func() { styleOpts.file, styleOpts.sets = "", nil })
+
+	dir := t.TempDir()
+	route, theme := filepath.Join(dir, "route.gpx"), filepath.Join(dir, "theme.yaml")
+	// A planned route, with no times: nothing to ask the weather for.
+	writeFile(t, route, `<gpx><trk><trkseg><trkpt lat="10" lon="20"/><trkpt lat="10" lon="20.01"/></trkseg></trk></gpx>`)
+	writeFile(t, theme, "header:\n  stats: [auto, power]\n  weather: true\n")
+	const lacking, asked = "the style's header has power", "a planned route has no times"
+	for _, c := range []struct {
+		args            []string
+		lacking, asking bool
+		err             string
+	}{
+		{nil, true, true, ""},
+		{[]string{"--stats", "none"}, false, true, ""},
+		{[]string{"--stats", "distance", "--weather=false"}, false, false, ""},
+		{[]string{"--set", "header.stats=[]", "--set", "header.weather=false"}, false, false, ""},
+		{[]string{"--stats", "power"}, false, false, "--stats power: the course records nothing"},
+		{[]string{"--stats", "vo2max"}, false, false, `"vo2max" is not one`},
+	} {
+		resetNow(mapCmd)
+		styleOpts.file, styleOpts.sets = "", nil
+		o, err := run(t, append(append([]string{"map", "--store", filepath.Join(dir, "store"), "--out", filepath.Join(dir, "m.png"),
+			"--width", "400", "--height", "300", "--style", theme}, c.args...), route)...)
+		if c.err != "" {
+			if err == nil || !strings.Contains(err.Error(), c.err) {
+				t.Errorf("%v: %v, want %q", c.args, err, c.err)
+			}
+			continue
+		}
+		if err != nil || strings.Contains(o, lacking) != c.lacking || strings.Contains(o, asked) != c.asking {
+			t.Errorf("%v: %v\n%s", c.args, err, o)
+		}
+	}
+
+	resetNow(mapCmd)
+	styleOpts.file, styleOpts.sets = "", nil
+	o, err := run(t, "map", "style", "--stats", "time,power", "--weather")
+	st := mapstyle.Default()
+	if err != nil || st.Read(strings.NewReader(o)) != nil || strings.Join(st.Header.Stats, ",") != "time,power" || !st.Header.Weather {
+		t.Errorf("map style --stats --weather: %v, %+v\n%s", err, st.Header, o)
 	}
 }

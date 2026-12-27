@@ -116,7 +116,8 @@ section's length, and a colouring is of the section alone.
 A band above the map can carry --map-title and --map-subtitle, --stats from
 the activity -- distance, time, pace and the like -- and with --weather an icon
 of the weather it was done in, with its temperatures and wind; the band is
-part of --height. Each is drawn only when asked for.
+part of --height. Each is drawn only when asked for, by its flag or, for the
+numbers and the weather, by the style.
 
 The picture carries the map data's credit in its corner, which is what the
 data's licence asks of anything drawn from it. With terrain, the elevation's
@@ -159,8 +160,8 @@ func init() {
 	f.StringVar(&mapOpts.terrainStore, "terrain-store", "", "with --terrain, where the terrain is kept (default: beside the map's store, its name ending -terrain)")
 	f.StringVar(&mapOpts.mapTitle, "map-title", "", "a title for the whole map, in a band above it; auto for the course's name, as the legend has it (--title names the course, in the legend)")
 	f.StringVar(&mapOpts.mapSubtitle, "map-subtitle", "", "a line under the map's title, in the band above the map: a date, a place, an event")
-	f.StringSliceVar(&mapOpts.stats, "stats", nil, "numbers from the activity in the band above the map, comma-separated or repeated, in the order given: auto (distance, time, pace on foot or speed otherwise, ascent and heart rate, those the course has), "+statNames()+"; power and temperature read the sensor --power-source and --temperature-source say")
-	f.BoolVar(&mapOpts.weather, "weather", false, "the weather the course was done in, in the band above the map: an icon of the most significant weather met, the temperatures, the wind and the dew point, from Open-Meteo's model as summary --weather has it; NOTE that fetching it sends the area and hours of the course to open-meteo.com, once")
+	mapCmd.PersistentFlags().StringSliceVar(&mapOpts.stats, "stats", nil, "numbers from the activity in the band above the map, comma-separated or repeated, in the order given: auto (distance, time, pace on foot or speed otherwise, ascent and heart rate, those the course has), "+statNames()+"; none for none, over a style that has some; the same as --set header.stats=[...], and before any --set; power and temperature read the sensor --power-source and --temperature-source say")
+	mapCmd.PersistentFlags().BoolVar(&mapOpts.weather, "weather", false, "the weather the course was done in, in the band above the map: an icon of the most significant weather met, the temperatures, the wind and the dew point, from Open-Meteo's model as summary --weather has it; NOTE that fetching it sends the area and hours of the course to open-meteo.com, once; --weather=false for none, over a style that has it; the same as --set header.weather=..., and before any --set")
 	f.StringVar(&mapOpts.start, "start", "", "draw only the section of the course from here, in detail: a distance along it (12km, 7.5mi, 3nm), a time into it (45m, 1h23m45s, 1:30, 1:23:45), either with a minus to count back from the finish (-5km is the last five kilometres), or a moment with its zone (2026-08-01T09:03:12+01:00)")
 	f.StringVar(&mapOpts.end, "end", "", "draw only the section of the course up to here, in detail; the same forms as --start")
 	f.StringArrayVar(&mapOpts.fonts, "font", nil, "a TrueType or OpenType font to write names in when the built-in font lacks their letters; repeat for several")
@@ -254,7 +255,7 @@ func runMap(cmd *cobra.Command, args []string) error {
 	// The band above the map, when one is asked for, is part of the
 	// picture's height: the map is drawn in what it leaves.
 	sources := statSources{power: powerSources[st.Colouring.PowerSource], temperature: temperatureSources[st.Colouring.TemperatureSource]}
-	hdr, err := mapHeader(cmd, c, name, set, sources, st.Palette == "dark", cmd.ErrOrStderr())
+	hdr, err := mapHeader(cmd, c, name, st.Header, set, sources, st.Palette == "dark", cmd.ErrOrStderr())
 	if err != nil {
 		return err
 	}
