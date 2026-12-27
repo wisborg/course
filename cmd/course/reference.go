@@ -297,6 +297,36 @@ var referenceRemove = &cobra.Command{
 	},
 }
 
+var renameKeepAlias bool
+
+var referenceRename = &cobra.Command{
+	Use:   "rename NAME NEW-NAME",
+	Short: "Call a stored reference something else",
+	Long: `Call a stored reference something else, keeping all else about it: its file,
+crop, aliases, tags and note.
+
+The old name no longer finds it, unless --keep-alias keeps it as an alias. A
+style with settings for the reference, under "references:", has them by its
+name, and needs the new one.`,
+	Args: cobra.ExactArgs(2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		s, err := openReferences()
+		if err != nil {
+			return err
+		}
+		was, is, err := s.Rename(args[0], args[1], renameKeepAlias)
+		if err != nil {
+			return err
+		}
+		also := ""
+		if len(is.Aliases) > 0 {
+			also = ", also " + strings.Join(is.Aliases, ", ")
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "renamed %q to %q%s\n", was.Name, is.Name, also)
+		return nil
+	},
+}
+
 // openReferences is the store --references names, or the default one.
 func openReferences() (reference.Store, error) {
 	dir := referencesDir
@@ -323,6 +353,7 @@ func init() {
 		c.Flags().Var(&listFormat, "format", "output format: text, csv, json or yaml")
 	}
 	referenceList.Flags().StringArrayVar(&listTags, "tag", nil, "only the references that have this tag; repeat for those that have all of several")
-	referenceCmd.AddCommand(referenceAdd, referenceList, referenceShow, referenceRemove)
+	referenceRename.Flags().BoolVar(&renameKeepAlias, "keep-alias", false, "keep the old name as an alias")
+	referenceCmd.AddCommand(referenceAdd, referenceList, referenceShow, referenceRename, referenceRemove)
 	root.AddCommand(referenceCmd)
 }

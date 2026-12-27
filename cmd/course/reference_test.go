@@ -107,3 +107,24 @@ func TestReferenceAddAverage(t *testing.T) {
 		t.Errorf("show: %v\n%s", err, out)
 	}
 }
+
+// rename says what became what, and keeps the old name only when asked.
+func TestReferenceRename(t *testing.T) {
+	for _, c := range []*cobra.Command{referenceAdd, referenceRename} {
+		resetFlags(t, c)
+	}
+	t.Cleanup(func() { referencesDir = "" })
+	dir := t.TempDir()
+	refs := filepath.Join(dir, "refs")
+	course := filepath.Join(dir, "a.gpx")
+	writeLine(t, course, 10, 20, 0.0002, 60)
+	if out, err := run(t, "reference", "add", "--references", refs, "Loop", course); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if out, err := run(t, "reference", "rename", "--references", refs, "loop", "River"); err != nil || out != "renamed \"Loop\" to \"River\"\n" {
+		t.Errorf("rename: %v\n%s", err, out)
+	}
+	if out, err := run(t, "reference", "rename", "--references", refs, "River", "Quay", "--keep-alias"); err != nil || out != "renamed \"River\" to \"Quay\", also River\n" {
+		t.Errorf("rename --keep-alias: %v\n%s", err, out)
+	}
+}

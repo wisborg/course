@@ -138,7 +138,7 @@ func Slug(name string) string {
 // alias or a slug another reference already answers to is refused too: a
 // name that finds two references finds neither.
 func (s Store) Add(name, path string, aliases []string, crop *Crop, note string) (Manifest, error) {
-	slug, err := s.claim(name, aliases)
+	slug, err := s.claim(name, aliases, "")
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -168,10 +168,11 @@ func (s Store) Add(name, path string, aliases []string, crop *Crop, note string)
 	return m, nil
 }
 
-// claim is the slug a new reference called name, with aliases, is stored
-// under, or why it cannot be: nothing to make one of, or a name, alias or
-// slug another reference already answers to.
-func (s Store) claim(name string, aliases []string) (string, error) {
+// claim is the slug a reference called name, with aliases, is stored under,
+// or why it cannot be: nothing to make one of, or a name, alias or slug
+// another reference already answers to. The reference in the directory own,
+// if any, is the one being named, and not another.
+func (s Store) claim(name string, aliases []string, own string) (string, error) {
 	slug := Slug(name)
 	if slug == "" {
 		return "", fmt.Errorf("%q has nothing a reference can be stored under; use letters or digits", name)
@@ -182,7 +183,7 @@ func (s Store) claim(name string, aliases []string) (string, error) {
 	}
 	for _, want := range append([]string{name, slug}, aliases...) {
 		for _, m := range existing {
-			if m.answers(want) {
+			if m.dir != own && m.answers(want) {
 				return "", fmt.Errorf("%q is already taken by the reference %q", want, m.Name)
 			}
 		}
@@ -198,7 +199,7 @@ func (s Store) claim(name string, aliases []string) (string, error) {
 // average. As with Add, nothing is written until every file has been read
 // and the average made.
 func (s Store) AddAverage(name string, paths []string, aliases []string, crop *Crop, note string, o match.Options) (Manifest, match.Averaged, error) {
-	slug, err := s.claim(name, aliases)
+	slug, err := s.claim(name, aliases, "")
 	if err != nil {
 		return Manifest{}, match.Averaged{}, err
 	}
@@ -308,6 +309,45 @@ func (m Manifest) answers(name string) bool {
 		}
 	}
 	return false
+}
+
+// Rename calls the reference called name, by any name it answers to, to
+// instead, and moves its directory to match, so that the old name is free
+// again; with keepAlias the old name stays, as an alias. All else about it
+// is kept. A name another reference answers to is refused, as by Add. The
+// reference is returned as it was and as it is.
+func (s Store) Rename(name, to string, keepAlias bool) (was, is Manifest, err error) {
+	was, err = s.Find(name)
+	if err != nil {
+		return Manifest{}, Manifest{}, err
+	}
+	slug, err := s.claim(to, nil, was.dir)
+	if err != nil {
+		return Manifest{}, Manifest{}, err
+	}
+	is = was
+	is.Name, is.dir = to, filepath.Join(s.Dir, slug)
+	is.Aliases = nil
+	for _, a := range was.Aliases {
+		if !strings.EqualFold(a, to) {
+			is.Aliases = append(is.Aliases, a)
+		}
+	}
+	if keepAlias && !is.answers(was.Name) {
+		is.Aliases = append(is.Aliases, was.Name)
+	}
+	if is.dir != was.dir {
+		if err := os.Rename(was.dir, is.dir); err != nil {
+			return Manifest{}, Manifest{}, err
+		}
+	}
+	if err := is.write(); err != nil {
+		if is.dir != was.dir {
+			err = errors.Join(err, os.Rename(is.dir, was.dir))
+		}
+		return Manifest{}, Manifest{}, err
+	}
+	return was, is, nil
 }
 
 // Remove deletes the reference called name, its file with it.

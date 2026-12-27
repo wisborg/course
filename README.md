@@ -731,6 +731,14 @@ A stored reference is the original file, unchanged, with a note of which part of
 course -- `--from`/`--to` in time, or `--from-km`/`--to-km` -- kept under `course/references`
 in your configuration directory (`--references` for elsewhere).
 
+`reference rename` gives one another name and keeps all else about it, tags and aliases
+included. The old name stops finding it unless `--keep-alias` keeps it as an alias; a style's
+settings for it, under `references:`, are by name and need the new one:
+
+```
+./course reference rename "Rhodes parkrun" "Rhodes parkrun 2026" --keep-alias
+```
+
 Tags sort them once there are many:
 
 ```
